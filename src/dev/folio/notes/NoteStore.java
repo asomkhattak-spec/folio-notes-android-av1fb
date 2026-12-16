@@ -1,0 +1,221 @@
+package dev.folio.notes;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Owns the notes list and the JSON file in the app's private storage. Saves go
+ * to a temporary file beside the target and are renamed, so a crash mid-write
+ * never leaves a half-written notebook.
+ */
+public class NoteStore {
+    private final File directory;
+    private final File file;
+    private final File temp;
+    private final List<Note> notes = new ArrayList<>();
+    private boolean loadFailed = false;
+    private boolean backedUpCorrupt = false;
+    private String error = null;
+
+    public NoteStore(File directory, boolean seedWelcome) {
+        this.directory = directory;
+        this.file = new File(directory, "notes.json");
+        this.temp = new File(directory, "notes.json.tmp");
+        boolean existed = file.exists();
+        load();
+        if (!existed && seedWelcome && notes.isEmpty()) {
+            seedWelcome();
+            saveNow();
+        }
+    }
+
+    private void load() {
+        if (!file.exists()) return;
+        try {
+            byte[] data = readFile(file);
+            String text = new String(data, StandardCharsets.UTF_8);
+            JSONObject root = new JSONObject(text);
+            JSONArray array = root.optJSONArray("notes");
+            if (array == null) throw new IOException("the notes array is missing");
+            notes.clear();
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject object = array.optJSONObject(i);
+                if (object == null) continue;
+                Note note = Note.fromJson(object);
+                if (note.id.isEmpty()) continue;
+                notes.add(note);
+            }
+            sortNotes();
+            error = null;
+            loadFailed = false;
+        } catch (Exception e) {
+            loadFailed = true;
+            notes.clear();
+            error = "Couldn't read notes: " + e.getMessage();
+        }
+    }
+
+    private void seedWelcome() {
+        Note note = Note.createNew();
+        note.title = "Welcome to Folio";
+        note.tint = "accent";
+        note.body = "A calm place for your thoughts. Everything saves as you type.\n\n"
+                + "Try this:\n"
+                + "• Tap + to create a note\n"
+                + "• Tap the colored dots to tint a note\n"
+                + "• Tap the pin to keep a note at the top\n\n"
+                + "Deleted a note by mistake? Tap Undo while the toast is showing.";
+        notes.add(note);
+        sortNotes();
+    }
+
+    public List<Note> getNotes() {
+        return notes;
+    }
+
+    public List<Note> visible(String query) {
+        String needle = query == null ? "" : query.trim().toLowerCase(Locale.getDefault());
+        if (needle.isEmpty()) return new ArrayList<>(notes);
+        List<Note> result = new ArrayList<>();
+        for (Note note : notes) {
+            if (note.title.toLowerCase(Locale.getDefault()).contains(needle)
+                    || note.body.toLowerCase(Locale.getDefault()).contains(needle)) {
+                result.add(note);
+            }
+        }
+        return result;
+    }
+
+    public Note find(String id) {
+        if (id == null) return null;
+        for (Note note : notes) {
+            if (id.equals(note.id)) return note;
+        }
+        return null;
+    }
+
+    public Note createNote() {
+        Note note = Note.createNew();
+        long newest = 0;
+        for (Note other : notes) newest = Math.max(newest, other.createdAt);
+        if (note.createdAt <= newest) note.createdAt = newest + 1;
+        note.updatedAt = note.createdAt;
+        notes.add(note);
+        sortNotes();
+        return note;
+    }
+
+    public boolean delete(String id) {
+        Note note = find(id);
+        if (note == null) return false;
+        notes.remove(note);
+        return true;
+    }
+
+    public void restore(Note note) {
+        if (note == null || find(note.id) != null) return;
+        notes.add(note.copy());
+        sortNotes();
+    }
+
+    public void sortNotes() {
+        Collections.sort(notes, new Comparator<Note>() {
+            @Override
+            public int compare(Note a, Note b) {
+                if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+                if (a.createdAt != b.createdAt) return a.createdAt > b.createdAt ? -1 : 1;
+                return a.id.compareTo(b.id);
+            }
+        });
+    }
+
+    public String getError() {
+        return error;
+    }
+
+    public void setError(String message) {
+        error = message;
+    }
+
+    public boolean saveNow() {
+        try {
+            if (!directory.exists() && !directory.mkdirs())
+                throw new IOException("cannot create " + directory.getAbsolutePath());
+            if (loadFailed && !backedUpCorrupt && file.exists()) {
+                File backup = new File(directory, "notes.json.corrupt");
+                if (backup.exists()) backup.delete();
+                copyFile(file, backup);
+                backedUpCorrupt = true;
+            }
+            JSONObject root = new JSONObject();
+            root.put("version", 1);
+            JSONArray array = new JSONArray();
+            for (Note note : notes) array.put(note.toJson());
+            root.put("notes", array);
+            byte[] payload = root.toString(2).getBytes(StandardCharsets.UTF_8);
+            FileOutputStream out = new FileOutputStream(temp);
+            try {
+                out.write(payload);
+                out.getFD().sync();
+            } finally {
+                out.close();
+            }
+            if (!temp.renameTo(file)) {
+                // rename() normally replaces the target on Android; if this
+                // filesystem refuses, fall back to delete + rename + copy.
+                if (file.exists()) file.delete();
+                if (!temp.renameTo(file)) {
+                    copyFile(temp, file);
+                    temp.delete();
+                }
+            }
+            error = null;
+            loadFailed = false;
+            return true;
+        } catch (Exception e) {
+            error = "Couldn't save notes: " + e.getMessage();
+            return false;
+        }
+    }
+
+    private static byte[] readFile(File source) throws IOException {
+        FileInputStream in = new FileInputStream(source);
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+            return out.toByteArray();
+        } finally {
+            in.close();
+        }
+    }
+
+    private static void copyFile(File source, File target) throws IOException {
+        FileInputStream in = new FileInputStream(source);
+        try {
+            FileOutputStream out = new FileOutputStream(target);
+            try {
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+            } finally {
+                out.close();
+            }
+        } finally {
+            in.close();
+        }
+    }
+}

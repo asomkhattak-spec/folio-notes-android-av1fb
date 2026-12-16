@@ -1,0 +1,61 @@
+#!/bin/sh
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+
+# Build-tools 34 includes a d8 that trips over newer JDK class files; prefer JDK 17 when present.
+if [ -x /usr/lib/jvm/java-17-openjdk/bin/java ]; then
+    PATH="/usr/lib/jvm/java-17-openjdk/bin:$PATH"
+    export PATH
+fi
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+BT="$SDK/build-tools/34.0.0"
+PLATFORM="$SDK/platforms/android-34/android.jar"
+BUILD="$ROOT/build"
+APK="$ROOT/dist/folio-1.0.apk"
+
+if [ ! -f "$BT/aapt2" ] || [ ! -f "$PLATFORM" ]; then
+    echo "Android SDK build-tools 34.0.0 and platform android-34 are required in $SDK" >&2
+    exit 1
+fi
+
+rm -rf "$BUILD"
+mkdir -p "$BUILD/res" "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$ROOT/dist"
+
+"$BT/aapt2" compile --dir "$ROOT/res" -o "$BUILD/res.zip"
+"$BT/aapt2" link \
+    -o "$BUILD/unsigned.apk" \
+    -I "$PLATFORM" \
+    --manifest "$ROOT/AndroidManifest.xml" \
+    --java "$BUILD/gen" \
+    --min-sdk-version 24 \
+    --target-sdk-version 34 \
+    "$BUILD/res.zip"
+
+find "$ROOT/src" "$BUILD/gen" -name '*.java' > "$BUILD/sources.txt"
+if ! javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$PLATFORM" \
+        -d "$BUILD/classes" @"$BUILD/sources.txt" 2> "$BUILD/javac.log"; then
+    cat "$BUILD/javac.log" >&2
+    exit 1
+fi
+
+"$BT/d8" --release --lib "$PLATFORM" --min-api 24 --output "$BUILD/dex" \
+    $(find "$BUILD/classes" -name '*.class')
+
+cp "$BUILD/unsigned.apk" "$BUILD/unaligned.apk"
+(cd "$BUILD" && zip -q -j unaligned.apk dex/classes.dex)
+"$BT/zipalign" -f 4 "$BUILD/unaligned.apk" "$BUILD/aligned.apk"
+
+KEYSTORE="$ROOT/folio-release.keystore"
+if [ ! -f "$KEYSTORE" ]; then
+    keytool -genkeypair -keystore "$KEYSTORE" -alias folio -keyalg RSA -keysize 2048 \
+        -validity 10000 -storepass folio123 -keypass folio123 \
+        -dname "CN=Folio, OU=Notes, O=Folio, L=Local, C=US" >/dev/null 2>&1
+fi
+
+"$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:folio123 --key-pass pass:folio123 \
+    --out "$APK" "$BUILD/aligned.apk"
+cp "$APK" "$ROOT/dist/folio.apk"
+"$BT/apksigner" verify "$APK"
+
+echo "Built $APK"

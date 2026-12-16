@@ -4,6 +4,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -109,6 +110,12 @@ public class FolioView extends ViewGroup {
     private final RectF emptyButtonRect = new RectF();
     private final RectF toastRect = new RectF();
     private final RectF toastUndoRect = new RectF();
+    private final RectF dockRect = new RectF();
+    private final RectF dockVaultRect = new RectF();
+    private final RectF dockAgentRect = new RectF();
+    private final RectF dockWebRect = new RectF();
+    private final RectF dockUpdateRect = new RectF();
+    private final RectF agentPillRect = new RectF();
     private final List<RectF> tintRects = new ArrayList<>();
 
     private float headerTop;
@@ -189,6 +196,10 @@ public class FolioView extends ViewGroup {
     private Shader glowPurpleShader = null;
     private Shader glowBlueShader = null;
     private Shader composeShader = null;
+    private Shader cardGlossShader = null;
+    private float cardGlossWidth = -1f;
+    private Shader dockShader = null;
+    private float dockShaderWidth = -1f;
     private final Map<String, Shader> tintGlowShaders = new HashMap<>();
 
     private boolean attached = false;
@@ -367,7 +378,17 @@ public class FolioView extends ViewGroup {
 
         float countBaseline = searchRect.bottom + dp(24);
         listTop = countBaseline + dp(10);
-        listBottom = h - dp(12);
+        float dockH = dp(64);
+        float dockW = Math.min(w - dp(32), dp(360));
+        float dockLeft = (w - dockW) / 2f;
+        float dockTop = h - dp(14) - dockH;
+        dockRect.set(dockLeft, dockTop, dockLeft + dockW, dockTop + dockH);
+        float dockItemW = dockW / 4f;
+        dockVaultRect.set(dockLeft, dockTop, dockLeft + dockItemW, dockTop + dockH);
+        dockAgentRect.set(dockLeft + dockItemW, dockTop, dockLeft + dockItemW * 2f, dockTop + dockH);
+        dockWebRect.set(dockLeft + dockItemW * 2f, dockTop, dockLeft + dockItemW * 3f, dockTop + dockH);
+        dockUpdateRect.set(dockLeft + dockItemW * 3f, dockTop, dockLeft + dockW, dockTop + dockH);
+        listBottom = dockTop - dp(8);
 
         topBarTop = dp(12);
         topBarH = dp(42);
@@ -385,6 +406,7 @@ public class FolioView extends ViewGroup {
             float cx = dp(24) + i * dp(28);
             tintRects.get(i).set(cx - dp(14), tintCenterY - dp(14), cx + dp(14), tintCenterY + dp(14));
         }
+        agentPillRect.set(w - dp(16) - dp(88), tintCenterY - dp(15), w - dp(16), tintCenterY + dp(15));
         float titleTop = tintCenterY + dp(24);
         titleRect.set(dp(22), titleTop, w - dp(22), titleTop + dp(46));
         float bodyTop = titleRect.bottom + dp(6);
@@ -554,6 +576,10 @@ public class FolioView extends ViewGroup {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         bgLinear = null;
+        cardGlossShader = null;
+        cardGlossWidth = -1f;
+        dockShader = null;
+        dockShaderWidth = -1f;
         layoutList();
     }
 
@@ -835,6 +861,35 @@ public class FolioView extends ViewGroup {
         } else {
             store.saveNow();
         }
+    }
+
+    /** Reload after another screen (browser, agent) edited notes; refreshes the open editor too. */
+    public void refreshFromStore() {
+        store.reload();
+        if (editorOpen && activeId != null) {
+            Note refreshed = store.find(activeId);
+            if (refreshed != null) {
+                loadNoteIntoEditors(refreshed);
+            } else {
+                closeEditor();
+            }
+        }
+        if (activeId == null) layoutList();
+        invalidate();
+    }
+
+    private void openScreen(Class<?> screen) {
+        hideKeyboard();
+        if (searchEdit.hasFocus()) searchEdit.clearFocus();
+        getContext().startActivity(new Intent(getContext(), screen));
+    }
+
+    private void launchAgent(String noteId) {
+        hideKeyboard();
+        if (noteId != null) flushSave();
+        Intent intent = new Intent(getContext(), AgentActivity.class);
+        if (noteId != null) intent.putExtra(AgentActivity.EXTRA_NOTE_ID, noteId);
+        getContext().startActivity(intent);
     }
 
     private void animateSavedPulse() {
@@ -1150,6 +1205,66 @@ public class FolioView extends ViewGroup {
             for (CardLayout cl : cards) drawCard(c, cl);
             c.restore();
         }
+        drawDock(c, t);
+    }
+
+    private void drawDock(Canvas c, float t) {
+        float radius = dp(28);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(withAlpha(0xFF000000, 0.38f));
+        c.drawRoundRect(dockRect.left + dp(1), dockRect.top + dp(6), dockRect.right - dp(1),
+                dockRect.bottom + dp(6), radius, radius, paint);
+        float dockW = dockRect.width();
+        if (dockShader == null || Math.abs(dockShaderWidth - dockW) > 0.5f) {
+            dockShaderWidth = dockW;
+            dockShader = new LinearGradient(0, 0, 0, dockRect.height(),
+                    new int[]{withAlpha(0xFFFFFFFF, 0.115f), withAlpha(0xFFFFFFFF, 0.038f)},
+                    new float[]{0f, 1f}, Shader.TileMode.CLAMP);
+        }
+        c.save();
+        c.translate(dockRect.left, dockRect.top);
+        paint.setShader(dockShader);
+        c.drawRoundRect(0, 0, dockW, dockRect.height(), radius, radius, paint);
+        paint.setShader(null);
+        c.restore();
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(dp(1));
+        stroke.setColor(withAlpha(0xFFFFFFFF, 0.14f));
+        c.drawRoundRect(dockRect, radius, radius, stroke);
+        // Top edge specular hairline.
+        stroke.setColor(withAlpha(0xFFFFFFFF, 0.20f));
+        c.drawLine(dockRect.left + dp(26), dockRect.top + dp(1), dockRect.right - dp(26),
+                dockRect.top + dp(1), stroke);
+
+        drawDockItem(c, dockVaultRect, "vault", "Keys", pressValue("dock_vault"), false, t);
+        drawDockItem(c, dockAgentRect, "agent", "Agent", pressValue("dock_agent"), true, t);
+        drawDockItem(c, dockWebRect, "web", "Web", pressValue("dock_web"), false, t);
+        drawDockItem(c, dockUpdateRect, "update", "Updates", pressValue("dock_update"), false, t);
+    }
+
+    private void drawDockItem(Canvas c, RectF rect, String key, String label, float press, boolean accent, float t) {
+        float cx = rect.centerX();
+        float contentCy = rect.top + dp(31);
+        float scale = 1f - 0.12f * press;
+        c.save();
+        c.scale(scale, scale, cx, contentCy);
+        int iconColor = accent ? ACCENT : 0xFFD2D2E0;
+        paint.setStyle(Paint.Style.FILL);
+        if (press > 0.001f) {
+            paint.setColor(withAlpha(accent ? ACCENT : 0xFFFFFFFF, 0.10f * press));
+            c.drawCircle(cx, rect.top + dp(23), dp(19), paint);
+        }
+        float iconCy = rect.top + dp(23);
+        float sz = dp(19);
+        if ("vault".equals(key)) drawKeyIcon(c, cx, iconCy, sz, iconColor, dp(1.7f));
+        else if ("agent".equals(key)) {
+            float pulse = 0.8f + 0.2f * (float) Math.sin(t * 1.6f);
+            drawSparkles(c, cx, iconCy, dp(8.5f), iconColor, pulse);
+        } else if ("web".equals(key)) drawGlobeIcon(c, cx, iconCy, sz, iconColor, dp(1.7f));
+        else drawDownloadIcon(c, cx, iconCy, sz, iconColor, dp(1.7f));
+        configText(10f, mediumType, accent ? ACCENT : 0xFFA2A2B6, 0.02f);
+        drawTextCenteredX(c, label, cx, rect.top + dp(49));
+        c.restore();
     }
 
     private void drawHeader(Canvas c) {
@@ -1232,7 +1347,7 @@ public class FolioView extends ViewGroup {
         float w = W - dp(32);
         float y = v.top + (1f - appear) * dp(16);
         float h = v.height;
-        float radius = dp(22);
+        float radius = dp(24);
         c.save();
         boolean layered = appear < 0.999f;
         if (layered) {
@@ -1240,13 +1355,32 @@ public class FolioView extends ViewGroup {
         }
 
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(withAlpha(0xFF000000, 0.30f));
-        c.drawRoundRect(x + dp(1), y + dp(4), x + w - dp(1), y + h + dp(4), radius, radius, paint);
-        paint.setColor(withAlpha(0xFFFFFFFF, 0.050f + 0.035f * press));
+        paint.setColor(withAlpha(0xFF000000, 0.32f));
+        c.drawRoundRect(x + dp(1), y + dp(5), x + w - dp(1), y + h + dp(5), radius, radius, paint);
+        paint.setColor(withAlpha(0xFFFFFFFF, 0.055f + 0.035f * press));
         c.drawRoundRect(x, y, x + w, y + h, radius, radius, paint);
+        // Frosted diagonal sheen clipped inside the glass card.
+        c.save();
+        path.reset();
+        path.addRoundRect(new RectF(x, y, x + w, y + h), radius, radius, Path.Direction.CW);
+        c.clipPath(path);
+        if (cardGlossShader == null || Math.abs(cardGlossWidth - w) > 0.5f) {
+            cardGlossWidth = w;
+            cardGlossShader = new LinearGradient(0, 0, dp(46), dp(110),
+                    new int[]{withAlpha(0xFFFFFFFF, 0.11f + 0.04f * press), withAlpha(0xFFFFFFFF, 0.025f),
+                            withAlpha(0xFFFFFFFF, 0f)},
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+        }
+        paint.setShader(cardGlossShader);
+        c.save();
+        c.translate(x, y);
+        c.drawRect(0, 0, w, dp(110), paint);
+        c.restore();
+        paint.setShader(null);
+        c.restore();
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(dp(1));
-        stroke.setColor(withAlpha(0xFFFFFFFF, 0.09f + 0.05f * press));
+        stroke.setColor(withAlpha(0xFFFFFFFF, 0.11f + 0.06f * press));
         c.drawRoundRect(x, y, x + w, y + h, radius, radius, stroke);
 
         float scale = 1f - 0.03f * press;
@@ -1406,14 +1540,14 @@ public class FolioView extends ViewGroup {
     private void drawEditorContent(Canvas c, float t) {
         Note note = store.find(activeId);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(withAlpha(0xFF0A0A12, 0.88f));
+        paint.setColor(withAlpha(0xFF0A0A12, 0.82f));
         c.drawRect(0, 0, W, H, paint);
 
         float r = dp(380);
         if (tintMix < 0.999f) {
-            drawShaderCircle(c, tintGlowShader(prevTintKey), W - dp(30), dp(40), r, 0.16f * (1f - tintMix));
+            drawShaderCircle(c, tintGlowShader(prevTintKey), W - dp(30), dp(40), r, 0.19f * (1f - tintMix));
         }
-        drawShaderCircle(c, tintGlowShader(editorTintKey), W - dp(30), dp(40), r, 0.16f * Math.min(1f, tintMix));
+        drawShaderCircle(c, tintGlowShader(editorTintKey), W - dp(30), dp(40), r, 0.19f * Math.min(1f, tintMix));
 
         // Top bar: back, save badge, pin, trash.
         drawCircleButton(c, backRect, pressValue("back"), 0xFFD2D2E0, false, 0);
@@ -1459,6 +1593,8 @@ public class FolioView extends ViewGroup {
             c.restore();
         }
 
+        drawAgentPill(c);
+
         // Footer text.
         int words = wordCount(note == null ? "" : note.body);
         configText(12f, sans, TEXT_DIM, 0f);
@@ -1469,6 +1605,26 @@ public class FolioView extends ViewGroup {
             float tw = textPaint.measureText(edited);
             c.drawText(edited, W - dp(22) - tw, footerBaseline + textPaint.getFontMetrics().descent / 2f - dp(1), textPaint);
         }
+    }
+
+    private void drawAgentPill(Canvas c) {
+        float press = pressValue("agent");
+        float cx = agentPillRect.centerX();
+        float cy = agentPillRect.centerY();
+        float scale = 1f - 0.10f * press;
+        c.save();
+        c.scale(scale, scale, cx, cy);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(withAlpha(ACCENT, 0.12f + 0.10f * press));
+        c.drawRoundRect(agentPillRect, dp(15), dp(15), paint);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(dp(1));
+        stroke.setColor(withAlpha(ACCENT, 0.36f));
+        c.drawRoundRect(agentPillRect, dp(15), dp(15), stroke);
+        drawSparkles(c, agentPillRect.left + dp(17), cy, dp(7.5f), ACCENT, 1f);
+        configText(12f, bold, ACCENT, 0f);
+        drawTextCenteredY(c, "Agent", agentPillRect.left + dp(29), cy);
+        c.restore();
     }
 
     private void drawCircleButton(Canvas c, RectF rect, float press, int iconColor, boolean active, int activeColor) {
@@ -1565,7 +1721,7 @@ public class FolioView extends ViewGroup {
         float toastW = Math.min(W - dp(32), dp(390));
         float toastH = dp(56);
         float x = (W - toastW) / 2f;
-        float yTarget = H - dp(24) - toastH;
+        float yTarget = H - dp(14) - dp(64) - dp(10) - toastH;
         float slide = Math.max(0f, Math.min(1.25f, toastSlide));
         float y = yTarget + (1f - slide) * dp(32);
         float alpha = Math.max(0f, Math.min(1f, slide));
@@ -1802,6 +1958,47 @@ public class FolioView extends ViewGroup {
         c.drawPath(path, stroke);
     }
 
+    private void drawKeyIcon(Canvas c, float cx, float cy, float size, int color, float strokeW) {
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(strokeW);
+        stroke.setStrokeCap(Paint.Cap.ROUND);
+        stroke.setColor(color);
+        float s = size;
+        c.drawCircle(cx - s * 0.22f, cy - s * 0.05f, s * 0.19f, stroke);
+        c.drawLine(cx - s * 0.04f, cy + s * 0.08f, cx + s * 0.42f, cy + s * 0.08f, stroke);
+        c.drawLine(cx + s * 0.24f, cy + s * 0.08f, cx + s * 0.24f, cy + s * 0.28f, stroke);
+        c.drawLine(cx + s * 0.39f, cy + s * 0.08f, cx + s * 0.39f, cy + s * 0.24f, stroke);
+    }
+
+    private void drawGlobeIcon(Canvas c, float cx, float cy, float size, int color, float strokeW) {
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(strokeW);
+        stroke.setColor(color);
+        float s = size;
+        float r = s * 0.44f;
+        c.drawCircle(cx, cy, r, stroke);
+        tmpRect.set(cx - r, cy - r * 0.46f, cx + r, cy + r * 0.46f);
+        c.drawOval(tmpRect, stroke);
+        c.drawLine(cx, cy - r, cx, cy + r, stroke);
+        c.drawLine(cx - r, cy, cx + r, cy, stroke);
+    }
+
+    private void drawDownloadIcon(Canvas c, float cx, float cy, float size, int color, float strokeW) {
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(strokeW);
+        stroke.setStrokeCap(Paint.Cap.ROUND);
+        stroke.setStrokeJoin(Paint.Join.ROUND);
+        stroke.setColor(color);
+        float s = size;
+        c.drawLine(cx, cy - s * 0.40f, cx, cy + s * 0.14f, stroke);
+        path.reset();
+        path.moveTo(cx - s * 0.24f, cy - s * 0.06f);
+        path.lineTo(cx, cy + s * 0.18f);
+        path.lineTo(cx + s * 0.24f, cy - s * 0.06f);
+        c.drawPath(path, stroke);
+        c.drawLine(cx - s * 0.36f, cy + s * 0.36f, cx + s * 0.36f, cy + s * 0.36f, stroke);
+    }
+
     private void drawSparkles(Canvas c, float cx, float cy, float r, int color, float alpha) {
         fillPaint.setStyle(Paint.Style.FILL);
         fillPaint.setColor(withAlpha(color, alpha));
@@ -1858,7 +2055,22 @@ public class FolioView extends ViewGroup {
                             return true;
                         }
                     }
+                    if (agentPillRect.contains(x, y)) {
+                        pressedControl = "agent";
+                        setPressed("agent", true);
+                        return true;
+                    }
                     return true;
+                }
+                if (dockRect.contains(x, y)) {
+                    if (dockVaultRect.contains(x, y)) pressedControl = "dock_vault";
+                    else if (dockAgentRect.contains(x, y)) pressedControl = "dock_agent";
+                    else if (dockWebRect.contains(x, y)) pressedControl = "dock_web";
+                    else if (dockUpdateRect.contains(x, y)) pressedControl = "dock_update";
+                    if (pressedControl != null) {
+                        setPressed(pressedControl, true);
+                        return true;
+                    }
                 }
                 if (composeRect.contains(x, y)) { pressedControl = "compose"; setPressed("compose", true); return true; }
                 if (!query.isEmpty() && clearRect.contains(x, y)) { pressedControl = "clear"; setPressed("clear", true); return true; }
@@ -1939,6 +2151,16 @@ public class FolioView extends ViewGroup {
                     } else if ("empty".equals(ctrl) && emptyButtonRect.contains(x, y)) {
                         if (!query.trim().isEmpty()) clearSearch(true);
                         else newNote();
+                    } else if ("agent".equals(ctrl) && agentPillRect.contains(x, y)) {
+                        launchAgent(activeId);
+                    } else if ("dock_vault".equals(ctrl) && dockVaultRect.contains(x, y)) {
+                        openScreen(VaultActivity.class);
+                    } else if ("dock_agent".equals(ctrl) && dockAgentRect.contains(x, y)) {
+                        launchAgent(null);
+                    } else if ("dock_web".equals(ctrl) && dockWebRect.contains(x, y)) {
+                        openScreen(BrowserActivity.class);
+                    } else if ("dock_update".equals(ctrl) && dockUpdateRect.contains(x, y)) {
+                        openScreen(UpdatesActivity.class);
                     }
                     return true;
                 }

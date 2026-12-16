@@ -1,80 +1,137 @@
-# Folio for Android
+# Folio Developer Notes for Android
 
-The Android companion to the Folio notes app: a single-activity, custom-rendered
-Jetpack-free notes app with the same dark glass look, drifting accent glows,
-tint palette, pinning, search, autosave, reversible delete, and springy
-animation — sized for a phone.
+A developer-focused notes app with an Apple-like glassmorphism interface: save
+provider API keys in an encrypted vault, test them in one tap, chat with a
+built-in agent that can read and update your notes, browse the web in a native
+browser and save pages as notes, and update the APK over the air from Vercel.
 
 ![Folio for Android](docs/screenshot-list.png)
 
 ## APK
 
-- `dist/folio-1.0.apk` — signed release APK (also copied to `dist/folio.apk`)
+- `dist/folio-2.0.apk` — signed release APK (also copied to `dist/folio.apk`)
 - `applicationId`: `dev.folio.notes`
+- Version: **2.0** (`versionCode 2`)
 - `minSdk`: 24 (Android 7.0), `targetSdk`: 34
-- No runtime permissions; notes stay in the app's private storage
+- Permissions: `INTERNET`, `REQUEST_INSTALL_PACKAGES` (only used for OTA updates)
 - Signing key: `folio-release.keystore` (password `folio123`, alias `folio`)
+- SHA-256: see `sha256sum dist/folio-2.0.apk`
 
 Install on a connected device:
 
 ```sh
-adb install -r dist/folio-1.0.apk
+adb install -r dist/folio-2.0.apk
 ```
 
-Or copy `dist/folio-1.0.apk` to the phone and open it (allow installing from
-unknown sources).
+Or copy `dist/folio-2.0.apk` to the phone and open it (allow installing from
+unknown sources). The same signing key is used for every release, so OTA
+updates install cleanly over an older build.
 
-## Screens & gestures
+## Features
 
-- **Notes list** — large title, search field, note cards with previews, dates,
-  pin marks and tint dots. Cards lift under your finger, animate when order
-  changes, and cascade in on launch. Pull to scroll with fling momentum.
-- **Compose (+)** — bounces, clears an active search, creates a note, slides
-  the editor in, then raises the keyboard with the title focused.
-- **Editor** — back, save badge, pin, delete, seven tint dots, big title and
-  body fields, word count and edited date. Edits autosave after 450 ms and
-  flush on back/pause. Pinning or retinting animates in place.
-- **Delete + Undo** — deleting slides the editor away and raises a glass toast
-  with a 5-second Undo progress line; Undo restores the note and animates the
-  list back into place.
-- **Empty states** — floating note cards and a glowing sparkle for an empty
-  notebook, or a clear-search prompt when a query has no matches.
-- **Search** — live filtering as you type; clear button snaps in when text is
-  present.
+### Notes + glass UI
+- Canvas-rendered dark glass interface with drifting accent glows, frosted
+  card sheens, specular borders, springy press/selection animations, staggered
+  card entrances, smooth list reordering and slide-in editor transitions.
+- Notes list with search, pinned notes, seven tint colors, previews, dates,
+  delete with Undo toast, and a floating glass dock for developer tools.
+- Editor has a one-tap **Agent** pill next to the tint palette; your message
+  and reply are saved automatically alongside the note.
+
+### Key Vault (encrypted API keys)
+- Save keys for **OpenAI, Anthropic, Google Gemini, Groq, OpenRouter**, or any
+  **OpenAI-compatible custom endpoint** (base URL + model editable).
+- Keys are encrypted with **AES-256-GCM** using a key generated in
+  **Android Keystore** (`folio_api_keys_v1`); only ciphertext is written to
+  `files/api_keys.json`, atomically.
+- One-tap **Test** sends a real, lightweight request to the provider (models
+  endpoint / key info endpoint) and reports status, model count, or the exact
+  HTTP error with latency.
+- Copy, edit, delete, and re-test keys from glass cards.
+
+### Folio Agent (built-in agent connected to notes and keys)
+- Chat screen with key/model selector, note-context card ("Include note"
+  toggle), quick prompt chips (Summarize note, Improve writing, Find TODOs,
+  Explain code, Write README), and glass chat bubbles.
+- Calls the provider directly with your saved key (no middleman):
+  OpenAI/Groq/OpenRouter/Custom via `/chat/completions`, Anthropic via
+  `/messages`, Gemini via `:generateContent`.
+- Replies can be copied, **Appended to note** (when opened from a note), or
+  **Saved as a new note**; multi-turn history is kept in memory per session.
+
+### Web browser
+- Native Android **WebView** browser with glass URL bar, back/forward-aware
+  back handling, progress bar, page title, and an address-or-search bar.
+- **Save to Note** extracts page title, URL, and readable text (up to 14k
+  chars) into a new blue-tinted note.
+- No external browser or browser library needed.
+
+### Over-the-air updates (Vercel)
+- **Server:** https://folio-dev-notes.vercel.app/api/update
+- **APK URL:** https://folio-dev-notes.vercel.app/folio-2.0.apk
+- The Updates screen checks the endpoint, compares `versionCode` with the
+  installed build, downloads the signed APK with progress, verifies SHA-256,
+  and opens Android's package installer via a private `ContentProvider`
+  (`UpdateProvider`) with a temporary read grant.
+- Endpoint is editable in the app and persisted in preferences.
+- Server response format:
+
+```json
+{
+  "app": "folio-android",
+  "versionCode": 2,
+  "versionName": "2.0",
+  "minSdk": 24,
+  "apkUrl": "https://folio-dev-notes.vercel.app/folio-2.0.apk",
+  "sha256": "b5632d313d7bd7a8be2d6eaa1747859ff37a2f0c7892b32dd2ba26bdddd68a20",
+  "size": 115515,
+  "notes": "What changed in this build"
+}
+```
+
+To publish a new OTA build: bump `AppInfo.VERSION_CODE`/`VERSION_NAME` and the
+manifest `versionCode`/`versionName`, run `bin/build`, copy the new APK plus a
+fresh `api/update.js` into a deploy directory, and run the Vercel deploy helper
+(see `folio-best-practices.md` in `/data/workspace`).
+
+First OTA install on Android 8+ asks you to allow "Install unknown apps" for
+Folio once: tap **Download & Install**, grant the permission, come back, and
+tap **Install update** again.
 
 ## Build
 
-Requires a JDK 17 and the Android SDK (command-line tools) with
-`platforms;android-34` and `build-tools;34.0.0`:
+Requires JDK 17 and the Android SDK command-line tools with
+`platforms;android-34` and `build-tools;34.0.0` (the build script prefers
+`/usr/lib/jvm/java-17-openjdk/bin` because build-tools 34's `d8` crashes on
+JDK 27):
 
 ```sh
-# once, if you do not have the SDK yet:
-sdkmanager "platforms;android-34" "build-tools;34.0.0"
-
 ANDROID_HOME=$HOME/Android/Sdk bin/build
 ```
 
-The build script compiles resources with `aapt2`, Java with `javac`, dexes with
-`d8`, zipaligns, and signs the APK with `apksigner`. No Gradle or third-party
-libraries are needed.
+The script uses `aapt2`, `javac`, `d8`, `zipalign`, and `apksigner` directly —
+no Gradle, AndroidX, or third-party libraries. The APK is about 113 KB.
 
 ## How it works
 
-- `src/dev/folio/notes/NoteStore.java` owns the JSON file in `filesDir`
-  (`notes.json`), with temp-file + rename atomic saves and a corrupt-file
-  backup before the first recovery save.
-- `src/dev/folio/notes/FolioView.java` is one hardware-accelerated canvas view
-  drawing the glass panels, ambient glows, cards, empty states, toast, and
-  controls, with animated press/transition/ordering values driven by
-  `ValueAnimator` and `OverScroller`.
-- Three transparent native `EditText`s sit over the canvas for search, title,
-  and body so text selection, cursor handles, IME actions, and the system
-  keyboard behave natively.
-- `src/dev/folio/notes/MainActivity.java` hosts the view, wires the dark status
-  and navigation bars, flushes saves on pause, and maps the system Back button
-  to the in-app navigation state.
+- `src/dev/folio/notes/FolioView.java` — main notes/editor canvas, animations,
+  floating glass dock, editor Agent pill.
+- `src/dev/folio/notes/NoteStore.java` — atomic JSON note storage.
+- `src/dev/folio/notes/ApiKeyStore.java` — Android Keystore AES-256-GCM
+  encryption + `api_keys.json` persistence.
+- `src/dev/folio/notes/ProviderClient.java` — `HttpURLConnection` provider
+  testing and chat/agent client (no SDK dependencies).
+- `src/dev/folio/notes/VaultActivity.java` — Key Vault UI and key testing.
+- `src/dev/folio/notes/AgentActivity.java` — built-in agent chat and note
+  actions.
+- `src/dev/folio/notes/BrowserActivity.java` — native WebView browser and
+  Save to Note.
+- `src/dev/folio/notes/UpdatesActivity.java`, `UpdateClient.java`,
+  `UpdateProvider.java` — Vercel OTA check, verified download, installer
+  hand-off.
+- `src/dev/folio/notes/Glass.java` — shared glass palette, drawables, and
+  drifting Aurora background used by the native tool screens.
 
 ## License
 
-MIT — see the parent Folio project's LICENSE. The design mirrors the desktop
-Folio app built for Omarchy.
+MIT — see LICENSE. The design mirrors the desktop Folio app built for Omarchy.

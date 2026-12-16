@@ -41,6 +41,15 @@ public class NoteStore {
         }
     }
 
+    /** Re-reads the notes file, for when another screen edited it while we were paused. */
+    public void reload() {
+        notes.clear();
+        loadFailed = false;
+        backedUpCorrupt = false;
+        error = null;
+        load();
+    }
+
     private void load() {
         if (!file.exists()) return;
         try {

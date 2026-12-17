@@ -97,7 +97,7 @@ public final class TemplatePicker {
         sheet.setBackground(Glass.gradientGlass(activity, 28f,
                 Glass.blend(Glass.withAlpha(0xFFFFFFFF, 0.12f), Glass.withAlpha(Glass.ACCENT, 0.10f), 0.35f),
                 Glass.blend(Glass.withAlpha(0xFFFFFFFF, 0.055f), Glass.withAlpha(Glass.ACCENT, 0.055f), 0.35f),
-                Glass.withAlpha(0xFFFFFFFF, 0.16f), 1.2f));
+                Glass.withAlpha(0xFFFFFFFF, 0.26f), 1.4f));
         int pad = Glass.dpi(activity, 18f);
         sheet.setPadding(pad, Glass.dpi(activity, 14f), pad, Glass.dpi(activity, 18f));
         FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(
@@ -153,7 +153,7 @@ public final class TemplatePicker {
             int rpad = Glass.dpi(activity, 12f);
             row.setPadding(rpad, rpad, rpad, rpad);
             row.setBackground(Glass.ripple(Glass.glass(activity, 18f,
-                    Glass.withAlpha(0xFFFFFFFF, 0.055f), Glass.withAlpha(0xFFFFFFFF, 0.11f), 1f),
+                    Glass.withAlpha(0xFFFFFFFF, 0.075f), Glass.withAlpha(0xFFFFFFFF, 0.20f), 1.2f),
                     Glass.withAlpha(Glass.ACCENT, 0.20f)));
             row.setClickable(true);
 

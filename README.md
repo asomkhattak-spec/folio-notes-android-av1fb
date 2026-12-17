@@ -9,21 +9,21 @@ browser and save pages as notes, and update the APK over the air from Vercel.
 
 ## APK
 
-- `dist/folio-2.6.apk` — signed release APK (also copied to `dist/folio.apk`)
+- `dist/folio-2.7.apk` — signed release APK (also copied to `dist/folio.apk`)
 - `applicationId`: `dev.folio.notes`
-- Version: **2.6** (`versionCode 8`)
+- Version: **2.7** (`versionCode 9`)
 - `minSdk`: 24 (Android 7.0), `targetSdk`: 34
 - Permissions: `INTERNET`, `REQUEST_INSTALL_PACKAGES` (only used for OTA updates)
 - Signing key: `folio-release.keystore` (password `folio123`, alias `folio`)
-- SHA-256: see `sha256sum dist/folio-2.6.apk`
+- SHA-256: see `sha256sum dist/folio-2.7.apk`
 
 Install on a connected device:
 
 ```sh
-adb install -r dist/folio-2.6.apk
+adb install -r dist/folio-2.7.apk
 ```
 
-Or copy `dist/folio-2.6.apk` to the phone and open it (allow installing from
+Or copy `dist/folio-2.7.apk` to the phone and open it (allow installing from
 unknown sources). The same signing key is used for every release, so OTA
 updates install cleanly over an older build.
 
@@ -59,6 +59,11 @@ updates install cleanly over an older build.
     more sheet.
 - **Editor footer stats** — compact words · characters · reading time plus the
   kind pill.
+- **Clear borders & grouped actions (2.7)** — every card, input, button,
+  search box, toast, dialog row and editor control now has a visible glass
+  border; the More sheet and editor actions sheet are split into labelled
+  sections (`CREATE`, `ORGANIZE`, `EXTRAS` / `EDIT`, `ORGANIZE`, `PREVIEW &
+  SHARE`) with generous spacing so options are easy to find and tap.
 - **Simple, compact 2.6 layout** — the 5-tab developer dock is gone. The
   notes feed now runs edge to edge; header has just **⋯ More** and **+ Compose**.
   Everything lives in one friendly **More sheet**: Templates, Today's daily
@@ -129,7 +134,7 @@ updates install cleanly over an older build.
 
 ### Over-the-air updates (Vercel) — single-tap install
 - **Server:** https://folio-dev-notes.vercel.app/api/update
-- **APK URL:** https://folio-dev-notes.vercel.app/folio-2.6.apk
+- **APK URL:** https://folio-dev-notes.vercel.app/folio-2.7.apk
 - The Updates screen checks the endpoint, compares `versionCode` with the
   installed build, downloads the signed APK with progress, verifies SHA-256,
   and **automatically opens Android's package installer** as soon as the
@@ -143,11 +148,11 @@ updates install cleanly over an older build.
 ```json
 {
   "app": "folio-android",
-  "versionCode": 8,
-  "versionName": "2.6",
+  "versionCode": 9,
+  "versionName": "2.7",
   "minSdk": 24,
-  "apkUrl": "https://folio-dev-notes.vercel.app/folio-2.6.apk",
-  "sha256": "d79897519239cd8173959bc4ce1715c1f8ad7121102063c9e1952d403db81c86",
+  "apkUrl": "https://folio-dev-notes.vercel.app/folio-2.7.apk",
+  "sha256": "3860f5776fc31d628df5a845b37237f1643b9e7eadd26eb9b9009d174a15d596",
   "size": 177090,
   "notes": "What changed in this build"
 }

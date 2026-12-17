@@ -918,15 +918,18 @@ public class FolioView extends ViewGroup {
         if (!(getContext() instanceof Activity)) return;
         final Activity activity = (Activity) getContext();
         List<ActionSheet.Action> actions = new ArrayList<>();
+        actions.add(ActionSheet.Action.header("CREATE"));
         actions.add(new ActionSheet.Action(1, "✦", "Templates", "Meeting notes, checklist, bug report, daily log…", false, true));
         actions.add(new ActionSheet.Action(2, "◷", "Today's daily note", "Open or create today's log", false, true));
         actions.add(new ActionSheet.Action(3, "✧", "Ask Folio Agent", "Chat with AI using your notes", false, true));
+        actions.add(ActionSheet.Action.header("ORGANIZE"));
         actions.add(new ActionSheet.Action(4, gridMode ? "☰" : "▦", gridMode ? "List view" : "Grid view",
                 "Switch between full cards and a 2-column grid", false, true));
         actions.add(new ActionSheet.Action(5, "↕", "Sort notes",
                 ("edited".equals(sortMode) ? "Last edited" : ("created".equals(sortMode) ? "Date created" : "Title")), false, true));
         actions.add(new ActionSheet.Action(6, "▣", "Archive", store.archivedNotes().size() + " archived", false, true));
         actions.add(new ActionSheet.Action(7, "♻", "Recycle Bin", store.trashedNotes().size() + " in trash · 30-day auto-purge", false, true));
+        actions.add(ActionSheet.Action.header("EXTRAS"));
         actions.add(new ActionSheet.Action(8, "⚒", "Developer tools", "Key Vault, Browser, Themes, Updates", false, true));
         actions.add(new ActionSheet.Action(9, "↧", "Share JSON backup", "Export all notes", false, true));
         ActionSheet.show(activity, "Notes", "Everything in one place", actions,
@@ -1051,16 +1054,19 @@ public class FolioView extends ViewGroup {
         final Activity activity = (Activity) getContext();
         pushHistorySnapshotNow();
         List<ActionSheet.Action> actions = new ArrayList<>();
-        actions.add(new ActionSheet.Action(101, "⧉", "Duplicate note", "Create a reusable copy of this note", false, true));
-        actions.add(new ActionSheet.Action(102, "▣", "Archive note", "Hide from main feed without deleting", false, true));
-        actions.add(new ActionSheet.Action(103, "♻", "Move to Recycle Bin", "Restorable for 30 days", false, true));
+        actions.add(ActionSheet.Action.header("EDIT"));
         actions.add(new ActionSheet.Action(104, "↶", "Undo edit", "Revert the last text change", false, !undoStack.isEmpty()));
         actions.add(new ActionSheet.Action(105, "↷", "Redo edit", "Restore a reverted change", false, !redoStack.isEmpty()));
+        actions.add(new ActionSheet.Action(101, "⧉", "Duplicate note", "Create a reusable copy of this note", false, true));
+        actions.add(new ActionSheet.Action(109, "◎", zenMode ? "Exit focus mode" : "Focus mode",
+                "Hide tools and leave only your writing", zenMode, true));
+        actions.add(ActionSheet.Action.header("ORGANIZE"));
+        actions.add(new ActionSheet.Action(102, "▣", "Archive note", "Hide from main feed without deleting", false, true));
+        actions.add(new ActionSheet.Action(103, "♻", "Move to Recycle Bin", "Restorable for 30 days", false, true));
+        actions.add(ActionSheet.Action.header("PREVIEW & SHARE"));
         actions.add(new ActionSheet.Action(106, "MD", "Preview Markdown", "See headings, code, lists and links rendered", false, true));
         actions.add(new ActionSheet.Action(107, "↗", "Share note", "Send via messaging, email or other apps", false, true));
         actions.add(new ActionSheet.Action(108, "⧉", "Copy Markdown", "Copy the note body to the clipboard", false, true));
-        actions.add(new ActionSheet.Action(109, "◎", zenMode ? "Exit focus mode" : "Focus mode",
-                "Hide tools and leave only your writing", zenMode, true));
         ActionSheet.show(activity, "Note actions", noteTitleOrUntitled(note), actions,
                 new ActionSheet.Callback() {
                     @Override public void onAction(int id) {
@@ -1856,7 +1862,7 @@ public class FolioView extends ViewGroup {
         c.drawCircle(mcx, mcy, dp(19f), paint);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(dp(1));
-        stroke.setColor(withAlpha(0xFFFFFFFF, 0.12f));
+        stroke.setColor(withAlpha(0xFFFFFFFF, 0.22f));
         c.drawCircle(mcx, mcy, dp(18.5f), stroke);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(withAlpha(0xFFFFFFFF, 0.85f));
@@ -1897,11 +1903,11 @@ public class FolioView extends ViewGroup {
                     searchRect.right + dp(2), searchRect.bottom + dp(2), r + dp(3), r + dp(3), stroke);
         }
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(withAlpha(0xFFFFFFFF, searchFocused ? 0.075f : 0.055f));
+        paint.setColor(withAlpha(0xFFFFFFFF, searchFocused ? 0.09f : 0.065f));
         c.drawRoundRect(searchRect, r, r, paint);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(dp(1));
-        stroke.setColor(searchFocused ? withAlpha(ACCENT, 0.8f) : withAlpha(0xFFFFFFFF, 0.09f));
+        stroke.setColor(searchFocused ? withAlpha(ACCENT, 0.9f) : withAlpha(0xFFFFFFFF, 0.20f));
         c.drawRoundRect(searchRect, r, r, stroke);
 
         float ix = searchRect.left + dp(21);
@@ -1990,7 +1996,7 @@ public class FolioView extends ViewGroup {
         if (cardGlossShader == null || Math.abs(cardGlossWidth - w) > 0.5f) {
             cardGlossWidth = w;
             cardGlossShader = new LinearGradient(0, 0, dp(46), dp(110),
-                    new int[]{withAlpha(0xFFFFFFFF, 0.11f + 0.04f * press), withAlpha(0xFFFFFFFF, 0.025f),
+                    new int[]{withAlpha(0xFFFFFFFF, 0.16f + 0.04f * press), withAlpha(0xFFFFFFFF, 0.035f),
                             withAlpha(0xFFFFFFFF, 0f)},
                     new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
         }
@@ -2004,8 +2010,8 @@ public class FolioView extends ViewGroup {
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(dp(1));
         int borderColor = cl.note.pinned
-                ? withAlpha(colorForTint(cl.note.tint), 0.30f + 0.12f * press)
-                : withAlpha(0xFFFFFFFF, 0.12f + 0.06f * press);
+                ? withAlpha(colorForTint(cl.note.tint), 0.42f + 0.15f * press)
+                : withAlpha(0xFFFFFFFF, 0.22f + 0.08f * press);
         stroke.setColor(borderColor);
         c.drawRoundRect(x, y, x + w, y + h, radius, radius, stroke);
         // Tint scanner bar on the left edge.
@@ -2208,7 +2214,7 @@ public class FolioView extends ViewGroup {
         c.drawCircle(ecx, ecy, dp(18f), paint);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(dp(1));
-        stroke.setColor(withAlpha(0xFFFFFFFF, 0.10f));
+        stroke.setColor(withAlpha(0xFFFFFFFF, 0.20f));
         c.drawCircle(ecx, ecy, dp(17.5f), stroke);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(withAlpha(0xFFFFFFFF, 0.82f));
@@ -2224,7 +2230,7 @@ public class FolioView extends ViewGroup {
             c.drawRoundRect(tmpRect, dp(23), dp(23), paint);
             stroke.setStyle(Paint.Style.STROKE);
             stroke.setStrokeWidth(dp(1));
-            stroke.setColor(withAlpha(0xFFFFFFFF, 0.085f));
+            stroke.setColor(withAlpha(0xFFFFFFFF, 0.18f));
             c.drawRoundRect(tmpRect, dp(23), dp(23), stroke);
         }
         if (!zenMode) {
@@ -2341,7 +2347,7 @@ public class FolioView extends ViewGroup {
         c.drawCircle(cx, cy, radius, paint);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(dp(1));
-        stroke.setColor(active ? withAlpha(activeColor, 0.32f) : withAlpha(0xFFFFFFFF, 0.10f));
+        stroke.setColor(active ? withAlpha(activeColor, 0.46f) : withAlpha(0xFFFFFFFF, 0.20f));
         c.drawCircle(cx, cy, radius - dp(0.5f), stroke);
         c.restore();
     }
@@ -2362,7 +2368,7 @@ public class FolioView extends ViewGroup {
         c.drawRoundRect(left, top, right, top + pillH, dp(12), dp(12), paint);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(dp(1));
-        stroke.setColor(isDirty ? withAlpha(0xFFFFFFFF, 0.09f) : withAlpha(ACCENT, 0.20f + 0.55f * flash));
+        stroke.setColor(isDirty ? withAlpha(0xFFFFFFFF, 0.18f) : withAlpha(ACCENT, 0.28f + 0.55f * flash));
         c.drawRoundRect(left, top, right, top + pillH, dp(12), dp(12), stroke);
 
         float iconX = left + dp(12) + dp(7);
@@ -2443,7 +2449,7 @@ public class FolioView extends ViewGroup {
         c.drawRoundRect(x, y, x + toastW, y + toastH, dp(20), dp(20), paint);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(dp(1));
-        stroke.setColor(withAlpha(0xFFFFFFFF, 0.12f));
+        stroke.setColor(withAlpha(0xFFFFFFFF, 0.22f));
         c.drawRoundRect(x, y, x + toastW, y + toastH, dp(20), dp(20), stroke);
 
         // Progress hairline along the bottom, clipped to the toast shape.

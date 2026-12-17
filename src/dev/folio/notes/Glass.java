@@ -122,10 +122,10 @@ public final class Glass {
     }
 
     public static Drawable cardBackground(Context context, float radiusDp) {
-        int top = blend(withAlpha(0xFFFFFFFF, 0.085f), withAlpha(ACCENT, 0.13f), 0.18f);
-        int bottom = blend(withAlpha(0xFFFFFFFF, 0.035f), withAlpha(ACCENT, 0.075f), 0.22f);
+        int top = blend(withAlpha(0xFFFFFFFF, 0.10f), withAlpha(ACCENT, 0.14f), 0.18f);
+        int bottom = blend(withAlpha(0xFFFFFFFF, 0.045f), withAlpha(ACCENT, 0.08f), 0.22f);
         return gradientGlass(context, radiusDp, top, bottom,
-                withAlpha(0xFFFFFFFF, 0.10f), 1f);
+                withAlpha(0xFFFFFFFF, 0.22f), 1.2f);
     }
 
     public static GradientDrawable accentFill(Context context, float radiusDp) {
@@ -140,8 +140,8 @@ public final class Glass {
         if (accent) {
             return ripple(accentFill(context, 24f), withAlpha(0xFFFFFFFF, 0.35f));
         }
-        return ripple(glass(context, 24f, withAlpha(0xFFFFFFFF, 0.075f),
-                withAlpha(0xFFFFFFFF, 0.12f), 1f), withAlpha(0xFFFFFFFF, 0.16f));
+        return ripple(glass(context, 24f, withAlpha(0xFFFFFFFF, 0.085f),
+                withAlpha(0xFFFFFFFF, 0.22f), 1.2f), withAlpha(0xFFFFFFFF, 0.16f));
     }
 
     public static TextView text(Context context, String value, float sizeSp, int color, boolean bold) {
@@ -170,8 +170,8 @@ public final class Glass {
         button.setPadding(dpi(context, 10f), dpi(context, 8f), dpi(context, 10f), dpi(context, 8f));
         button.setBackground(accent
                 ? ripple(accentFill(context, 14f), withAlpha(0xFFFFFFFF, 0.35f))
-                : ripple(glass(context, 14f, withAlpha(0xFFFFFFFF, 0.07f),
-                        withAlpha(0xFFFFFFFF, 0.12f), 1f), withAlpha(0xFFFFFFFF, 0.16f)));
+                : ripple(glass(context, 14f, withAlpha(0xFFFFFFFF, 0.085f),
+                        withAlpha(0xFFFFFFFF, 0.22f), 1.2f), withAlpha(0xFFFFFFFF, 0.16f)));
         button.setClickable(true);
         button.setFocusable(true);
         return button;
@@ -180,8 +180,8 @@ public final class Glass {
     public static TextView chip(Context context, String label) {
         TextView chip = text(context, label, 12f, 0xFFE8E8F2, false);
         chip.setPadding(dpi(context, 12f), dpi(context, 7f), dpi(context, 12f), dpi(context, 7f));
-        chip.setBackground(ripple(glass(context, 14f, withAlpha(0xFFFFFFFF, 0.06f),
-                withAlpha(0xFFFFFFFF, 0.11f), 1f), withAlpha(0xFFFFFFFF, 0.15f)));
+        chip.setBackground(ripple(glass(context, 14f, withAlpha(0xFFFFFFFF, 0.08f),
+                withAlpha(0xFFFFFFFF, 0.20f), 1.2f), withAlpha(0xFFFFFFFF, 0.15f)));
         chip.setClickable(true);
         return chip;
     }
@@ -189,10 +189,10 @@ public final class Glass {
     public static EditText input(Context context, String hint, boolean singleLine) {
         EditText edit = new EditText(context);
         final Context appContext = context;
-        final Drawable idle = glass(context, 14f, withAlpha(0xFFFFFFFF, 0.06f),
-                withAlpha(0xFFFFFFFF, 0.12f), 1f);
-        final Drawable focused = glass(context, 14f, withAlpha(0xFFFFFFFF, 0.075f),
-                withAlpha(ACCENT, 0.72f), 1.4f);
+        final Drawable idle = glass(context, 14f, withAlpha(0xFFFFFFFF, 0.075f),
+                withAlpha(0xFFFFFFFF, 0.22f), 1.2f);
+        final Drawable focused = glass(context, 14f, withAlpha(0xFFFFFFFF, 0.09f),
+                withAlpha(ACCENT, 0.85f), 1.8f);
         edit.setBackground(idle);
         edit.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override public void onFocusChange(View v, boolean hasFocus) {

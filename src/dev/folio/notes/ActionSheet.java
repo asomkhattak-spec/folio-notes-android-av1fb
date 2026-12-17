@@ -24,6 +24,7 @@ public final class ActionSheet {
         public final String description;
         public final boolean selected;
         public final boolean enabled;
+        public final boolean isHeader;
 
         public Action(int id, String glyph, String title, String description, boolean selected, boolean enabled) {
             this.id = id;
@@ -32,7 +33,20 @@ public final class ActionSheet {
             this.description = description;
             this.selected = selected;
             this.enabled = enabled;
+            this.isHeader = false;
         }
+
+        private Action(String sectionTitle) {
+            this.id = -1;
+            this.glyph = "";
+            this.title = sectionTitle;
+            this.description = "";
+            this.selected = false;
+            this.enabled = false;
+            this.isHeader = true;
+        }
+
+        public static Action header(String title) { return new Action(title); }
     }
 
     public interface Callback {
@@ -55,7 +69,7 @@ public final class ActionSheet {
         sheet.setBackground(Glass.gradientGlass(activity, 28f,
                 Glass.blend(Glass.withAlpha(0xFFFFFFFF, 0.12f), Glass.withAlpha(Glass.ACCENT, 0.10f), 0.35f),
                 Glass.blend(Glass.withAlpha(0xFFFFFFFF, 0.055f), Glass.withAlpha(Glass.ACCENT, 0.055f), 0.35f),
-                Glass.withAlpha(0xFFFFFFFF, 0.16f), 1.2f));
+                Glass.withAlpha(0xFFFFFFFF, 0.26f), 1.4f));
         int pad = Glass.dpi(activity, 18f);
         sheet.setPadding(pad, Glass.dpi(activity, 14f), pad, Glass.dpi(activity, 18f));
         sheet.setLayoutParams(new FrameLayout.LayoutParams(
@@ -93,14 +107,22 @@ public final class ActionSheet {
 
         for (int i = 0; i < actions.size(); i++) {
             final Action action = actions.get(i);
+            if (action.isHeader) {
+                TextView section = Glass.text(activity, action.title, 10f, Glass.ACCENT, true);
+                section.setLetterSpacing(0.10f);
+                int top = Glass.dpi(activity, rows.getChildCount() == 0 ? 0f : 14f);
+                section.setPadding(Glass.dpi(activity, 4f), top, 0, Glass.dpi(activity, 6f));
+                rows.addView(section);
+                continue;
+            }
             LinearLayout row = new LinearLayout(activity);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             int rpad = Glass.dpi(activity, 11f);
             row.setPadding(rpad, rpad, rpad, rpad);
             row.setBackground(Glass.ripple(Glass.glass(activity, 18f,
-                    action.selected ? Glass.withAlpha(Glass.ACCENT, 0.14f) : Glass.withAlpha(0xFFFFFFFF, 0.055f),
-                    action.selected ? Glass.withAlpha(Glass.ACCENT, 0.40f) : Glass.withAlpha(0xFFFFFFFF, 0.11f),
+                    action.selected ? Glass.withAlpha(Glass.ACCENT, 0.16f) : Glass.withAlpha(0xFFFFFFFF, 0.075f),
+                    action.selected ? Glass.withAlpha(Glass.ACCENT, 0.58f) : Glass.withAlpha(0xFFFFFFFF, 0.20f),
                     action.selected ? 1.2f : 1f), Glass.withAlpha(Glass.ACCENT, 0.20f)));
             row.setClickable(true);
             row.setEnabled(action.enabled);
@@ -154,7 +176,7 @@ public final class ActionSheet {
             });
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) rowParams.topMargin = Glass.dpi(activity, 8f);
+            if (i > 0 && !actions.get(i - 1).isHeader) rowParams.topMargin = Glass.dpi(activity, 10f);
             rows.addView(row, rowParams);
         }
         sheet.addView(scroll);

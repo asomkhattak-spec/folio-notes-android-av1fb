@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * Owns the notes list and the JSON file in the app's private storage. Saves go
@@ -28,6 +29,7 @@ public class NoteStore {
     private boolean loadFailed = false;
     private boolean backedUpCorrupt = false;
     private String error = null;
+    private String sortMode = "edited";
 
     public NoteStore(File directory, boolean seedWelcome) {
         this.directory = directory;
@@ -39,6 +41,28 @@ public class NoteStore {
             seedWelcome();
             saveNow();
         }
+        if (purgeTrash()) saveNow();
+    }
+
+    public void setSortMode(String mode) {
+        sortMode = ("created".equals(mode) || "title".equals(mode) || "edited".equals(mode)) ? mode : "edited";
+    }
+
+    public String getSortMode() { return sortMode; }
+
+    /** Removes notes that have been in the trash for more than 30 days. */
+    public boolean purgeTrash() {
+        long now = System.currentTimeMillis();
+        long maxAge = 30L * 24L * 60L * 60L * 1000L;
+        boolean changed = false;
+        for (int i = notes.size() - 1; i >= 0; i--) {
+            Note note = notes.get(i);
+            if (note.trashedAt > 0 && now - note.trashedAt > maxAge) {
+                notes.remove(i);
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     /** Re-reads the notes file, for when another screen edited it while we were paused. */
@@ -48,6 +72,7 @@ public class NoteStore {
         backedUpCorrupt = false;
         error = null;
         load();
+        if (purgeTrash()) saveNow();
     }
 
     private void load() {
@@ -97,15 +122,62 @@ public class NoteStore {
 
     public List<Note> visible(String query) {
         String needle = query == null ? "" : query.trim().toLowerCase(Locale.getDefault());
-        if (needle.isEmpty()) return new ArrayList<>(notes);
         List<Note> result = new ArrayList<>();
         for (Note note : notes) {
-            if (note.title.toLowerCase(Locale.getDefault()).contains(needle)
+            if (note.archived || note.trashedAt > 0) continue;
+            if (needle.isEmpty()
+                    || note.title.toLowerCase(Locale.getDefault()).contains(needle)
                     || note.body.toLowerCase(Locale.getDefault()).contains(needle)) {
                 result.add(note);
             }
         }
         return result;
+    }
+
+    public List<Note> archivedNotes() {
+        List<Note> result = new ArrayList<>();
+        for (Note note : notes) if (note.archived && note.trashedAt == 0) result.add(note);
+        Collections.sort(result, new Comparator<Note>() {
+            @Override public int compare(Note a, Note b) {
+                return a.updatedAt == b.updatedAt ? 0 : (a.updatedAt > b.updatedAt ? -1 : 1);
+            }
+        });
+        return result;
+    }
+
+    public List<Note> trashedNotes() {
+        List<Note> result = new ArrayList<>();
+        for (Note note : notes) if (note.trashedAt > 0) result.add(note);
+        Collections.sort(result, new Comparator<Note>() {
+            @Override public int compare(Note a, Note b) {
+                return a.trashedAt == b.trashedAt ? 0 : (a.trashedAt > b.trashedAt ? -1 : 1);
+            }
+        });
+        return result;
+    }
+
+    public Note duplicate(Note source) {
+        Note copy = source.copy();
+        copy.id = UUID.randomUUID().toString();
+        long now = System.currentTimeMillis();
+        copy.createdAt = now;
+        copy.updatedAt = now;
+        copy.pinned = false;
+        copy.archived = false;
+        copy.trashedAt = 0;
+        String title = source.title == null ? "" : source.title.trim();
+        copy.title = title.isEmpty() ? "Untitled copy" : title + " copy";
+        copy.body = source.body == null ? "" : source.body;
+        notes.add(copy);
+        sortNotes();
+        return copy;
+    }
+
+    public boolean deletePermanently(String id) {
+        Note note = find(id);
+        if (note == null) return false;
+        notes.remove(note);
+        return true;
     }
 
     public Note find(String id) {
@@ -145,6 +217,15 @@ public class NoteStore {
             @Override
             public int compare(Note a, Note b) {
                 if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+                if ("created".equals(sortMode)) {
+                    if (a.createdAt != b.createdAt) return a.createdAt > b.createdAt ? -1 : 1;
+                } else if ("title".equals(sortMode)) {
+                    String ta = a.title == null ? "" : a.title.trim();
+                    String tb = b.title == null ? "" : b.title.trim();
+                    int c = ta.compareToIgnoreCase(tb);
+                    if (c != 0) return c;
+                }
+                if (a.updatedAt != b.updatedAt) return a.updatedAt > b.updatedAt ? -1 : 1;
                 if (a.createdAt != b.createdAt) return a.createdAt > b.createdAt ? -1 : 1;
                 return a.id.compareTo(b.id);
             }

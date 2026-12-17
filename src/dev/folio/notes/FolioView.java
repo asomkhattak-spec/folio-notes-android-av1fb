@@ -4,8 +4,11 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -41,9 +44,14 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.OverScroller;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import java.io.File;
 import java.text.DateFormat;
+import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
@@ -119,6 +127,8 @@ public class FolioView extends ViewGroup {
     private final RectF dockUpdateRect = new RectF();
     private final RectF agentPillRect = new RectF();
     private final RectF templateRect = new RectF();
+    private final RectF moreRect = new RectF();
+    private final RectF editorMoreRect = new RectF();
     private final RectF kindRect = new RectF();
     private final List<RectF> tintRects = new ArrayList<>();
 
@@ -155,6 +165,8 @@ public class FolioView extends ViewGroup {
     private static final class CardLayout {
         Note note;
         float top;
+        float left;
+        float width;
         float height;
         StaticLayout preview;
         CardVisual visual;
@@ -212,6 +224,25 @@ public class FolioView extends ViewGroup {
     private boolean attached = false;
     private boolean windowVisible = true;
     private boolean applyingCodeSpans = false;
+    private boolean gridMode = false;
+    private String sortMode = "edited";
+    private SharedPreferences prefs;
+    private Runnable historyRunnable;
+    private boolean restoringHistory = false;
+    private String historyNoteId = null;
+
+    private static final class Snapshot {
+        final String title;
+        final String body;
+        Snapshot(String title, String body) { this.title = title; this.body = body; }
+        boolean sameAs(String t, String b) {
+            return (title == null ? "" : title).equals(t == null ? "" : t)
+                    && (body == null ? "" : body).equals(b == null ? "" : b);
+        }
+    }
+    private final Deque<Snapshot> undoStack = new ArrayDeque<>();
+    private final Deque<Snapshot> redoStack = new ArrayDeque<>();
+    private Snapshot lastCommitted = null;
 
     public FolioView(Context context, NoteStore store) {
         super(context);
@@ -223,6 +254,14 @@ public class FolioView extends ViewGroup {
         Glass.applyTheme(context);
         ACCENT = Glass.ACCENT;
         ACCENT_FG = Glass.ACCENT_FG;
+        prefs = context.getSharedPreferences("folio_settings", Context.MODE_PRIVATE);
+        gridMode = "grid".equals(prefs.getString("view_mode", "list"));
+        sortMode = prefs.getString("sort_mode", "edited");
+        store.setSortMode(sortMode);
+        store.sortNotes();
+        historyRunnable = new Runnable() {
+            @Override public void run() { pushHistorySnapshotNow(); }
+        };
         setWillNotDraw(false);
         setClickable(true);
         setFocusable(true);
@@ -393,6 +432,8 @@ public class FolioView extends ViewGroup {
         float templateSize = dp(38);
         templateRect.set(composeRect.left - dp(8) - templateSize, composeRect.centerY() - templateSize / 2f,
                 composeRect.left - dp(8), composeRect.centerY() + templateSize / 2f);
+        moreRect.set(templateRect.left - dp(8) - templateSize, templateRect.top,
+                templateRect.left - dp(8), templateRect.bottom);
 
         float countBaseline = searchRect.bottom + dp(24);
         listTop = countBaseline + dp(10);
@@ -414,6 +455,9 @@ public class FolioView extends ViewGroup {
         float btn = dp(40);
         float btnTop = topBarTop + (topBarH - btn) / 2f;
         backRect.set(dp(16), btnTop, dp(16) + btn, btnTop + btn);
+        float em = dp(36);
+        editorMoreRect.set(backRect.right + dp(8), topBarTop + (topBarH - em) / 2f,
+                backRect.right + dp(8) + em, topBarTop + (topBarH + em) / 2f);
         trashRect.set(w - dp(16) - btn, btnTop, w - dp(16), btnTop + btn);
         pinRect.set(trashRect.left - dp(6) - btn, btnTop, trashRect.left - dp(6), btnTop + btn);
         tintCenterY = topBarTop + topBarH + dp(22);
@@ -443,11 +487,14 @@ public class FolioView extends ViewGroup {
     private void layoutList() {
         if (W <= 0 || H <= 0) return;
         List<Note> visible = store.visible(query);
-        float cardW = W - dp(32);
-        float previewWidth = Math.max(dp(40), cardW - dp(34));
-        float top = 0f;
+        float gap = dp(10);
+        float margin = dp(16);
+        int cols = gridMode ? 2 : 1;
+        float colW = gridMode ? (W - dp(32) - gap) / 2f : (W - dp(32));
+        float rowH = dp(132);
         List<CardLayout> next = new ArrayList<>();
         Set<String> present = new HashSet<>();
+        float topAccum = 0f;
         int index = 0;
         for (Note note : visible) {
             present.add(note.id);
@@ -463,20 +510,21 @@ public class FolioView extends ViewGroup {
             } else {
                 preview = collapseWhitespace(note.body);
             }
+            float previewWidth = Math.max(dp(28), colW - (gridMode ? dp(28) : dp(34)));
             StaticLayout previewLayout = null;
             float previewH = 0f;
             if (!preview.isEmpty()) {
                 TextPaint pp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
                 if ("code".equals(kind)) {
-                    pp.setTextSize(sp(12.5f));
+                    pp.setTextSize(sp(gridMode ? 11.5f : 12.5f));
                     pp.setTypeface(Typeface.MONOSPACE);
                     pp.setColor(0xFFA9BAD6);
                 } else {
-                    pp.setTextSize(sp(13.5f));
+                    pp.setTextSize(sp(gridMode ? 12.5f : 13.5f));
                     pp.setTypeface(sans);
                     pp.setColor(0xFF9696A8);
                 }
-                int maxLines = "text".equals(kind) ? 2 : 3;
+                int maxLines = gridMode ? 2 : ("text".equals(kind) ? 2 : 3);
                 previewLayout = StaticLayout.Builder.obtain(preview, 0, preview.length(), pp, (int) previewWidth)
                         .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                         .setMaxLines(maxLines)
@@ -488,7 +536,20 @@ public class FolioView extends ViewGroup {
             }
             float titleH = dp(20);
             float footerH = dp(16);
-            float h = dp(15) + titleH + (previewH > 0 ? dp(5) + previewH : 0f) + dp(8) + footerH + dp(14);
+            float h = gridMode ? rowH
+                    : dp(15) + titleH + (previewH > 0 ? dp(5) + previewH : 0f) + dp(8) + footerH + dp(14);
+            float left;
+            float top;
+            if (gridMode) {
+                int col = index % cols;
+                int row = index / cols;
+                left = margin + col * (colW + gap);
+                top = row * (rowH + gap);
+            } else {
+                left = margin;
+                top = topAccum;
+                topAccum += h + gap;
+            }
 
             CardVisual visual = visuals.get(note.id);
             if (visual == null) {
@@ -512,6 +573,8 @@ public class FolioView extends ViewGroup {
             CardLayout cl = new CardLayout();
             cl.note = note;
             cl.top = top;
+            cl.left = left;
+            cl.width = colW;
             cl.height = h;
             cl.preview = previewLayout;
             cl.visual = visual;
@@ -519,7 +582,6 @@ public class FolioView extends ViewGroup {
             cl.checkedCount = checkedCount;
             cl.totalCount = totalCount;
             next.add(cl);
-            top += h + dp(10);
             index++;
         }
 
@@ -536,7 +598,12 @@ public class FolioView extends ViewGroup {
 
         cards.clear();
         cards.addAll(next);
-        listContentHeight = Math.max(0f, top - (next.isEmpty() ? 0f : dp(10)));
+        if (gridMode) {
+            int rows = (next.size() + 1) / 2;
+            listContentHeight = rows == 0 ? 0f : rows * (rowH + gap) - gap;
+        } else {
+            listContentHeight = Math.max(0f, topAccum - (next.isEmpty() ? 0f : gap));
+        }
         float listHeight = Math.max(0f, listBottom - listTop);
         maxScroll = Math.max(0f, listContentHeight - listHeight);
         scrollY = Math.max(0f, Math.min(scrollY, maxScroll));
@@ -723,6 +790,71 @@ public class FolioView extends ViewGroup {
         bodyEdit.scrollTo(0, 0);
         loadingFields = false;
         applyKindToEditor(note);
+        resetHistory();
+        invalidate();
+    }
+
+    private void resetHistory() {
+        handler.removeCallbacks(historyRunnable);
+        undoStack.clear();
+        redoStack.clear();
+        historyNoteId = activeId;
+        lastCommitted = new Snapshot(titleEdit.getText().toString(), bodyEdit.getText().toString());
+    }
+
+    private void scheduleHistorySnapshot() {
+        if (restoringHistory || activeId == null) return;
+        handler.removeCallbacks(historyRunnable);
+        handler.postDelayed(historyRunnable, 650);
+    }
+
+    private void pushHistorySnapshotNow() {
+        if (restoringHistory || activeId == null || !activeId.equals(historyNoteId)) return;
+        handler.removeCallbacks(historyRunnable);
+        Snapshot current = new Snapshot(titleEdit.getText().toString(), bodyEdit.getText().toString());
+        if (lastCommitted == null) { lastCommitted = current; return; }
+        if (!current.sameAs(lastCommitted.title, lastCommitted.body)) {
+            undoStack.push(lastCommitted);
+            while (undoStack.size() > 60) undoStack.removeLast();
+            redoStack.clear();
+            lastCommitted = current;
+        }
+    }
+
+    private void undoEdit() {
+        pushHistorySnapshotNow();
+        if (undoStack.isEmpty()) return;
+        Snapshot current = new Snapshot(titleEdit.getText().toString(), bodyEdit.getText().toString());
+        Snapshot prev = undoStack.pop();
+        redoStack.push(current);
+        applyHistorySnapshot(prev);
+    }
+
+    private void redoEdit() {
+        if (redoStack.isEmpty()) return;
+        Snapshot current = new Snapshot(titleEdit.getText().toString(), bodyEdit.getText().toString());
+        Snapshot next = redoStack.pop();
+        undoStack.push(current);
+        applyHistorySnapshot(next);
+    }
+
+    private void applyHistorySnapshot(Snapshot snapshot) {
+        Note note = activeId == null ? null : store.find(activeId);
+        if (note == null) return;
+        restoringHistory = true;
+        loadingFields = true;
+        titleEdit.setText(snapshot.title);
+        bodyEdit.setText(snapshot.body);
+        titleEdit.setSelection(titleEdit.length());
+        bodyEdit.setSelection(bodyEdit.length());
+        loadingFields = false;
+        restoringHistory = false;
+        note.title = snapshot.title;
+        note.body = snapshot.body;
+        note.updatedAt = System.currentTimeMillis();
+        applyKindToEditor(note);
+        lastCommitted = snapshot;
+        markDirty();
         invalidate();
     }
 
@@ -774,6 +906,196 @@ public class FolioView extends ViewGroup {
         invalidate();
     }
 
+    private static String readFileText(File file) throws Exception {
+        java.io.FileInputStream in = new java.io.FileInputStream(file);
+        try {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+            return new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+        } finally {
+            in.close();
+        }
+    }
+
+    private void showListMore() {
+        if (!(getContext() instanceof Activity)) return;
+        final Activity activity = (Activity) getContext();
+        List<ActionSheet.Action> actions = new ArrayList<>();
+        actions.add(new ActionSheet.Action(1, gridMode ? "☰" : "▦",
+                gridMode ? "List view" : "Grid view",
+                gridMode ? "Switch back to full-width note cards" : "Two-column dense grid for scanning", false, true));
+        actions.add(new ActionSheet.Action(2, "↕", "Sort by last edited", "Newest edits first", "edited".equals(sortMode), true));
+        actions.add(new ActionSheet.Action(3, "◷", "Sort by date created", "Newest notes first", "created".equals(sortMode), true));
+        actions.add(new ActionSheet.Action(4, "Aa", "Sort by title", "Alphabetical A → Z", "title".equals(sortMode), true));
+        actions.add(new ActionSheet.Action(5, "◷", "Today's daily note", "Open or create a daily log for today", false, true));
+        actions.add(new ActionSheet.Action(6, "▣", "Archive", store.archivedNotes().size() + " archived notes", false, true));
+        actions.add(new ActionSheet.Action(7, "♻", "Recycle Bin", store.trashedNotes().size()
+                + " in trash · auto-purge after 30 days", false, true));
+        actions.add(new ActionSheet.Action(8, "↧", "Share JSON backup", "Export all notes through the Android share sheet", false, true));
+        ActionSheet.show(activity, "Notes", "View, sort, library and backup", actions,
+                new ActionSheet.Callback() {
+                    @Override public void onAction(int id) {
+                        switch (id) {
+                            case 1:
+                                gridMode = !gridMode;
+                                prefs.edit().putString("view_mode", gridMode ? "grid" : "list").apply();
+                                visuals.clear();
+                                seenIds.clear();
+                                layoutList();
+                                invalidate();
+                                Toast.makeText(activity, gridMode ? "Grid view" : "List view", Toast.LENGTH_SHORT).show();
+                                break;
+                            case 2: setSortMode("edited"); break;
+                            case 3: setSortMode("created"); break;
+                            case 4: setSortMode("title"); break;
+                            case 5: openDailyNote(); break;
+                            case 6: openLibrary(LibraryActivity.MODE_ARCHIVE); break;
+                            case 7: openLibrary(LibraryActivity.MODE_TRASH); break;
+                            case 8: shareBackup(); break;
+                        }
+                    }
+                });
+    }
+
+    private void setSortMode(String mode) {
+        sortMode = mode;
+        prefs.edit().putString("sort_mode", mode).apply();
+        store.setSortMode(mode);
+        store.sortNotes();
+        layoutList();
+        invalidate();
+        Toast.makeText(getContext(), "Sorted by " + ("edited".equals(mode) ? "last edited" : mode), Toast.LENGTH_SHORT).show();
+    }
+
+    private void openLibrary(String mode) {
+        hideKeyboard();
+        Intent intent = new Intent(getContext(), LibraryActivity.class);
+        intent.putExtra(LibraryActivity.EXTRA_MODE, mode);
+        getContext().startActivity(intent);
+    }
+
+    private void openDailyNote() {
+        String title = "Daily log · " + new SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(new Date());
+        for (Note note : store.visible("")) {
+            if (title.equals(note.title) && note.trashedAt == 0) {
+                openNoteFromList(note);
+                return;
+            }
+        }
+        if (!query.isEmpty() || searchEdit.length() > 0) clearSearch(false);
+        Note note = store.createNote();
+        note.title = title;
+        note.body = "## Done\n- \n\n## In progress\n- \n\n## Blockers\n- \n\n## Tomorrow\n- [ ] \n- [ ] \n";
+        note.tint = "green";
+        note.kind = "text";
+        note.updatedAt = System.currentTimeMillis();
+        store.saveNow();
+        openEditor(note);
+    }
+
+    private void shareBackup() {
+        try {
+            store.saveNow();
+            File f = new File(getContext().getFilesDir(), "notes.json");
+            String json = readFileText(f);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, "Folio notes backup");
+            send.putExtra(Intent.EXTRA_TEXT, json);
+            getContext().startActivity(Intent.createChooser(send, "Share backup"));
+        } catch (Exception e) {
+            Toast.makeText(getContext(), "Couldn't export backup", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showEditorMore() {
+        if (activeId == null || !(getContext() instanceof Activity)) return;
+        final Note note = store.find(activeId);
+        if (note == null) return;
+        final Activity activity = (Activity) getContext();
+        pushHistorySnapshotNow();
+        List<ActionSheet.Action> actions = new ArrayList<>();
+        actions.add(new ActionSheet.Action(101, "⧉", "Duplicate note", "Create a reusable copy of this note", false, true));
+        actions.add(new ActionSheet.Action(102, "▣", "Archive note", "Hide from main feed without deleting", false, true));
+        actions.add(new ActionSheet.Action(103, "♻", "Move to Recycle Bin", "Restorable for 30 days", false, true));
+        actions.add(new ActionSheet.Action(104, "↶", "Undo edit", "Revert the last text change", false, !undoStack.isEmpty()));
+        actions.add(new ActionSheet.Action(105, "↷", "Redo edit", "Restore a reverted change", false, !redoStack.isEmpty()));
+        actions.add(new ActionSheet.Action(106, "MD", "Preview Markdown", "See headings, code, lists and links rendered", false, true));
+        actions.add(new ActionSheet.Action(107, "↗", "Share note", "Send via messaging, email or other apps", false, true));
+        actions.add(new ActionSheet.Action(108, "⧉", "Copy Markdown", "Copy the note body to the clipboard", false, true));
+        ActionSheet.show(activity, "Note actions", noteTitleOrUntitled(note), actions,
+                new ActionSheet.Callback() {
+                    @Override public void onAction(int id) {
+                        switch (id) {
+                            case 101: duplicateActive(); break;
+                            case 102: archiveActive(); break;
+                            case 103: deleteActive(); break;
+                            case 104: undoEdit(); break;
+                            case 105: redoEdit(); break;
+                            case 106: previewMarkdown(note); break;
+                            case 107: shareNote(note); break;
+                            case 108: {
+                                ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                                clipboard.setPrimaryClip(ClipData.newPlainText(noteTitleOrUntitled(note), note.body == null ? "" : note.body));
+                                Toast.makeText(activity, "Markdown copied", Toast.LENGTH_SHORT).show();
+                                break;
+                            }
+                        }
+                    }
+                });
+    }
+
+    private String noteTitleOrUntitled(Note note) {
+        if (note == null || note.title == null || note.title.trim().isEmpty()) return "Untitled";
+        return note.title.trim();
+    }
+
+    private void duplicateActive() {
+        if (activeId == null) return;
+        Note source = store.find(activeId);
+        if (source == null) return;
+        flushSave();
+        Note copy = store.duplicate(source);
+        store.saveNow();
+        openEditor(copy);
+        Toast.makeText(getContext(), "Note duplicated", Toast.LENGTH_SHORT).show();
+    }
+
+    private void archiveActive() {
+        if (activeId == null) return;
+        Note note = store.find(activeId);
+        if (note == null) return;
+        flushSave();
+        note.archived = true;
+        note.updatedAt = System.currentTimeMillis();
+        store.sortNotes();
+        store.saveNow();
+        closeEditor();
+        Toast.makeText(getContext(), "Archived", Toast.LENGTH_SHORT).show();
+    }
+
+    private void previewMarkdown(Note note) {
+        flushSave();
+        hideKeyboard();
+        Intent intent = new Intent(getContext(), MarkdownPreviewActivity.class);
+        intent.putExtra(MarkdownPreviewActivity.EXTRA_TITLE, noteTitleOrUntitled(note));
+        intent.putExtra(MarkdownPreviewActivity.EXTRA_BODY, note.body == null ? "" : note.body);
+        getContext().startActivity(intent);
+    }
+
+    private void shareNote(Note note) {
+        flushSave();
+        hideKeyboard();
+        String title = noteTitleOrUntitled(note);
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_SUBJECT, title);
+        send.putExtra(Intent.EXTRA_TEXT, title + "\n\n" + (note.body == null ? "" : note.body));
+        getContext().startActivity(Intent.createChooser(send, "Share note"));
+    }
+
     private void showTemplatePicker() {
         if (!(getContext() instanceof Activity)) return;
         hideKeyboard();
@@ -812,6 +1134,11 @@ public class FolioView extends ViewGroup {
         bodyEdit.clearFocus();
         titleEdit.setVisibility(View.GONE);
         bodyEdit.setVisibility(View.GONE);
+        handler.removeCallbacks(historyRunnable);
+        undoStack.clear();
+        redoStack.clear();
+        lastCommitted = null;
+        historyNoteId = null;
     }
 
     private void openEditor(Note note) {
@@ -966,6 +1293,7 @@ public class FolioView extends ViewGroup {
             note.title = value;
             note.updatedAt = System.currentTimeMillis();
             markDirty();
+            scheduleHistorySnapshot();
         }
     }
 
@@ -977,6 +1305,7 @@ public class FolioView extends ViewGroup {
             note.body = value;
             note.updatedAt = System.currentTimeMillis();
             markDirty();
+            scheduleHistorySnapshot();
         }
     }
 
@@ -1136,7 +1465,9 @@ public class FolioView extends ViewGroup {
         if (note == null) return;
         deletedNote = note.copy();
         deletedValid = true;
-        store.delete(activeId);
+        note.trashedAt = System.currentTimeMillis();
+        note.updatedAt = note.trashedAt;
+        store.sortNotes();
         store.saveNow();
         closeEditor();
         String title = deletedNote.title.trim();
@@ -1145,7 +1476,15 @@ public class FolioView extends ViewGroup {
 
     private void undoDelete() {
         if (!deletedValid || deletedNote == null) return;
-        store.restore(deletedNote);
+        Note note = store.find(deletedNote.id);
+        if (note != null) {
+            note.trashedAt = 0;
+            note.archived = false;
+            note.updatedAt = System.currentTimeMillis();
+            store.sortNotes();
+        } else {
+            store.restore(deletedNote);
+        }
         store.saveNow();
         deletedValid = false;
         deletedNote = null;
@@ -1453,6 +1792,26 @@ public class FolioView extends ViewGroup {
         float cy = headerTop + headerH / 2f;
         drawTextCenteredY(c, "Folio", dp(22), cy);
 
+        // More button (view, sort, library, backup).
+        float mcx = moreRect.centerX();
+        float mcy = moreRect.centerY();
+        float mpress = pressValue("more");
+        c.save();
+        c.scale(1f - 0.12f * mpress, 1f - 0.12f * mpress, mcx, mcy);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(withAlpha(0xFFFFFFFF, 0.06f + 0.05f * mpress));
+        c.drawCircle(mcx, mcy, dp(19f), paint);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(dp(1));
+        stroke.setColor(withAlpha(0xFFFFFFFF, 0.12f));
+        c.drawCircle(mcx, mcy, dp(18.5f), stroke);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(withAlpha(0xFFFFFFFF, 0.85f));
+        c.drawCircle(mcx - dp(6), mcy, dp(1.8f), paint);
+        c.drawCircle(mcx, mcy, dp(1.8f), paint);
+        c.drawCircle(mcx + dp(6), mcy, dp(1.8f), paint);
+        c.restore();
+
         // Template shelf button — glass circle with sparkle mark.
         float tcx = templateRect.centerX();
         float tcy = templateRect.centerY();
@@ -1541,11 +1900,12 @@ public class FolioView extends ViewGroup {
         float appear = Math.max(0f, Math.min(1f, v.appear));
         if (appear <= 0.001f) return;
         float press = pressValue(cl.note.id);
-        float x = dp(16);
-        float w = W - dp(32);
+        boolean compact = cl.width < W - dp(70);
+        float x = cl.left;
+        float w = cl.width;
         float y = v.top + (1f - appear) * dp(16);
         float h = v.height;
-        float radius = dp(24);
+        float radius = compact ? dp(22) : dp(24);
         c.save();
         boolean layered = appear < 0.999f;
         if (layered) {
@@ -1584,10 +1944,10 @@ public class FolioView extends ViewGroup {
         float scale = 1f - 0.03f * press;
         c.scale(scale, scale, x + w / 2f, y + h / 2f);
 
-        float left = x + dp(17);
-        float right = x + w - dp(17);
+        float left = x + (compact ? dp(14) : dp(17));
+        float right = x + w - (compact ? dp(14) : dp(17));
         String title = cl.note.title.trim().isEmpty() ? "Untitled" : cl.note.title.trim();
-        configText(16f, bold, 0xFFECECF5, 0f);
+        configText(compact ? 15f : 16f, bold, 0xFFECECF5, 0f);
         float titleMax = right - left - (cl.note.pinned ? dp(22) : 0f);
         c.drawText(ellipsizeText(title, titleMax), left, y + dp(15) - textPaint.getFontMetrics().ascent, textPaint);
 
@@ -1764,6 +2124,25 @@ public class FolioView extends ViewGroup {
         drawCircleButton(c, backRect, pressValue("back"), 0xFFD2D2E0, false, 0);
         drawChevronLeft(c, backRect.centerX(), backRect.centerY(), dp(16), 0xFFD2D2E0, dp(2.0f));
 
+        float epress = pressValue("more_editor");
+        float ecx = editorMoreRect.centerX();
+        float ecy = editorMoreRect.centerY();
+        c.save();
+        c.scale(1f - 0.12f * epress, 1f - 0.12f * epress, ecx, ecy);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(withAlpha(0xFFFFFFFF, 0.055f + 0.05f * epress));
+        c.drawCircle(ecx, ecy, dp(18f), paint);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(dp(1));
+        stroke.setColor(withAlpha(0xFFFFFFFF, 0.10f));
+        c.drawCircle(ecx, ecy, dp(17.5f), stroke);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(withAlpha(0xFFFFFFFF, 0.82f));
+        c.drawCircle(ecx - dp(5.5f), ecy, dp(1.7f), paint);
+        c.drawCircle(ecx, ecy, dp(1.7f), paint);
+        c.drawCircle(ecx + dp(5.5f), ecy, dp(1.7f), paint);
+        c.restore();
+
         drawSavePill(c, note);
 
         int tintColor = colorForTint(note == null ? editorTintKey : note.tint);
@@ -1824,9 +2203,12 @@ public class FolioView extends ViewGroup {
         drawTextCenteredX(c, kindLabel, kindRect.centerX(), kindRect.centerY());
         c.restore();
 
-        int words = wordCount(note == null ? "" : note.body);
-        configText(12f, sans, TEXT_DIM, 0f);
-        String wordLabel = words == 1 ? "1 word" : words + " words";
+        String bodyText = note == null || note.body == null ? "" : note.body;
+        int words = wordCount(bodyText);
+        int chars = bodyText.length();
+        int minutes = Math.max(1, (int) Math.ceil(words / 200.0));
+        configText(11.5f, sans, TEXT_DIM, 0f);
+        String wordLabel = words + "w  ·  " + chars + "c  ·  " + minutes + "m";
         drawTextCenteredY(c, wordLabel, kindRect.right + dp(10), footerBaseline);
         if (note != null) {
             String edited = "Edited " + dateLabel(note.updatedAt);
@@ -2289,6 +2671,7 @@ public class FolioView extends ViewGroup {
                 }
                 if (editorOpen) {
                     if (backRect.contains(x, y)) { pressedControl = "back"; setPressed("back", true); return true; }
+                    if (editorMoreRect.contains(x, y)) { pressedControl = "more_editor"; setPressed("more_editor", true); return true; }
                     if (pinRect.contains(x, y)) { pressedControl = "pin"; setPressed("pin", true); return true; }
                     if (trashRect.contains(x, y)) { pressedControl = "trash"; setPressed("trash", true); return true; }
                     for (int i = 0; i < tintRects.size(); i++) {
@@ -2321,6 +2704,7 @@ public class FolioView extends ViewGroup {
                         return true;
                     }
                 }
+                if (moreRect.contains(x, y)) { pressedControl = "more"; setPressed("more", true); return true; }
                 if (templateRect.contains(x, y)) { pressedControl = "templates"; setPressed("templates", true); return true; }
                 if (composeRect.contains(x, y)) { pressedControl = "compose"; setPressed("compose", true); return true; }
                 if (!query.isEmpty() && clearRect.contains(x, y)) { pressedControl = "clear"; setPressed("clear", true); return true; }
@@ -2332,7 +2716,7 @@ public class FolioView extends ViewGroup {
                 if (cards.isEmpty() && emptyButtonRect.contains(x, y)) { pressedControl = "empty"; setPressed("empty", true); return true; }
                 if (y >= listTop && y <= listBottom && !cards.isEmpty()) {
                     float contentY = y + scrollY - listTop;
-                    CardLayout hit = cardAtContentY(contentY);
+                    CardLayout hit = cardAtContentY(contentY, x);
                     if (hit != null) {
                         pressedCardId = hit.note.id;
                         setPressed(pressedCardId, true);
@@ -2388,6 +2772,10 @@ public class FolioView extends ViewGroup {
                     setPressed(ctrl, false);
                     if ("back".equals(ctrl) && backRect.contains(x, y)) {
                         closeEditor();
+                    } else if ("more_editor".equals(ctrl) && editorMoreRect.contains(x, y)) {
+                        showEditorMore();
+                    } else if ("more".equals(ctrl) && moreRect.contains(x, y)) {
+                        showListMore();
                     } else if ("pin".equals(ctrl) && pinRect.contains(x, y)) {
                         togglePin();
                     } else if ("trash".equals(ctrl) && trashRect.contains(x, y)) {
@@ -2457,9 +2845,10 @@ public class FolioView extends ViewGroup {
         return true;
     }
 
-    private CardLayout cardAtContentY(float contentY) {
+    private CardLayout cardAtContentY(float contentY, float x) {
         for (CardLayout cl : cards) {
-            if (contentY >= cl.top && contentY <= cl.top + cl.height) return cl;
+            if (contentY >= cl.top && contentY <= cl.top + cl.height
+                    && x >= cl.left && x <= cl.left + cl.width) return cl;
         }
         return null;
     }

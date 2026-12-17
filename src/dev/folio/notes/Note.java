@@ -14,6 +14,8 @@ public class Note {
     public boolean pinned = false;
     public String tint = "accent";
     public String kind = "text";
+    public boolean archived = false;
+    public long trashedAt = 0;
 
     public static Note createNew() {
         Note note = new Note();
@@ -33,6 +35,8 @@ public class Note {
         copy.pinned = pinned;
         copy.tint = tint;
         copy.kind = kind;
+        copy.archived = archived;
+        copy.trashedAt = trashedAt;
         return copy;
     }
 
@@ -46,6 +50,8 @@ public class Note {
         object.put("pinned", pinned);
         object.put("tint", tint);
         object.put("kind", kind == null ? "text" : kind);
+        object.put("archived", archived);
+        object.put("trashedAt", trashedAt);
         return object;
     }
 
@@ -63,6 +69,8 @@ public class Note {
         String kind = object.optString("kind", "text");
         if (!"code".equals(kind) && !"checklist".equals(kind)) kind = "text";
         note.kind = kind;
+        note.archived = object.optBoolean("archived", false);
+        note.trashedAt = object.optLong("trashedAt", 0);
         return note;
     }
 

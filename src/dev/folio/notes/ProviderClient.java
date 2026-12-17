@@ -362,6 +362,388 @@ public final class ProviderClient {
         return builder.toString();
     }
 
+    // ------------------------------------------------- tool-calling completion
+
+    /** Synchronous tool-aware completion used by the in-app agent engine. */
+    public static AgentData.Completion completeSync(ApiKey key, String systemPrompt,
+                                                    List<AgentData.Turn> history,
+                                                    List<AgentData.ToolDef> tools) throws Exception {
+        if (key == null) throw new IllegalArgumentException("No API key selected");
+        if (key.key == null || key.key.trim().isEmpty())
+            throw new IllegalArgumentException("The selected key is empty");
+        String base = effectiveBase(key);
+        if (base.isEmpty()) throw new IllegalArgumentException("Base URL is required for custom providers");
+        String provider = key.provider == null ? "openai" : key.provider;
+        String model = effectiveModel(key);
+        if ("anthropic".equals(provider)) return anthropicComplete(key, base, model, systemPrompt, history, tools);
+        if ("gemini".equals(provider)) return geminiComplete(key, base, model, systemPrompt, history, tools);
+        return openAiComplete(key, base, model, systemPrompt, history, tools, provider);
+    }
+
+    private static JSONObject parseArgs(String arguments) {
+        if (arguments != null) {
+            try {
+                JSONObject parsed = new JSONObject(arguments);
+                return parsed;
+            } catch (Exception ignored) {}
+        }
+        return new JSONObject();
+    }
+
+    private static AgentData.Completion openAiComplete(ApiKey key, String base, String model, String systemPrompt,
+                                                       List<AgentData.Turn> history, List<AgentData.ToolDef> tools,
+                                                       String provider) throws Exception {
+        Map<String, String> headers = baseHeaders();
+        headers.put("Authorization", "Bearer " + key.key.trim());
+        headers.put("Content-Type", "application/json");
+        if ("openrouter".equals(provider)) {
+            headers.put("HTTP-Referer", "https://folio.dev");
+            headers.put("X-Title", "Folio Developer Notes");
+        }
+        JSONArray messages = new JSONArray();
+        if (systemPrompt != null && !systemPrompt.isEmpty()) {
+            JSONObject system = new JSONObject();
+            system.put("role", "system");
+            system.put("content", systemPrompt);
+            messages.put(system);
+        }
+        for (AgentData.Turn turn : history) {
+            if ("user".equals(turn.role)) {
+                JSONObject msg = new JSONObject();
+                msg.put("role", "user");
+                msg.put("content", turn.text == null ? "" : turn.text);
+                messages.put(msg);
+            } else if ("assistant".equals(turn.role)) {
+                JSONObject msg = new JSONObject();
+                msg.put("role", "assistant");
+                msg.put("content", turn.text == null || turn.text.isEmpty() ? JSONObject.NULL : turn.text);
+                if (turn.toolUses != null && !turn.toolUses.isEmpty()) {
+                    JSONArray calls = new JSONArray();
+                    for (AgentData.ToolUse use : turn.toolUses) {
+                        JSONObject call = new JSONObject();
+                        call.put("id", use.id);
+                        call.put("type", "function");
+                        JSONObject fn = new JSONObject();
+                        fn.put("name", use.name);
+                        fn.put("arguments", use.arguments == null || use.arguments.isEmpty() ? "{}" : use.arguments);
+                        call.put("function", fn);
+                        calls.put(call);
+                    }
+                    msg.put("tool_calls", calls);
+                }
+                messages.put(msg);
+            } else if ("tool".equals(turn.role)) {
+                JSONObject msg = new JSONObject();
+                msg.put("role", "tool");
+                msg.put("tool_call_id", turn.toolUseId);
+                msg.put("content", turn.toolOutput == null ? "" : turn.toolOutput);
+                messages.put(msg);
+            }
+        }
+        JSONObject body = new JSONObject();
+        body.put("model", model);
+        body.put("messages", messages);
+        body.put("temperature", 0.3);
+        body.put("max_tokens", 1400);
+        if (tools != null && !tools.isEmpty()) {
+            JSONArray toolArray = new JSONArray();
+            for (AgentData.ToolDef def : tools) {
+                JSONObject tool = new JSONObject();
+                tool.put("type", "function");
+                JSONObject fn = new JSONObject();
+                fn.put("name", def.name);
+                fn.put("description", def.description);
+                fn.put("parameters", def.schema);
+                tool.put("function", fn);
+                toolArray.put(tool);
+            }
+            body.put("tools", toolArray);
+            body.put("tool_choice", "auto");
+        }
+        HttpResponse response = http(base + "/chat/completions", "POST", headers, body.toString());
+        if (response.error != null) throw new IllegalStateException(response.error);
+        if (response.code < 200 || response.code >= 300)
+            throw new IllegalStateException("HTTP " + response.code + ": " + extractError(response.body, response.code));
+        JSONObject root = new JSONObject(response.body);
+        JSONArray choices = root.optJSONArray("choices");
+        if (choices == null || choices.length() == 0) {
+            String err = extractError(response.body, response.code);
+            throw new IllegalStateException(err.isEmpty() ? "The provider returned no choices" : err);
+        }
+        JSONObject message = choices.getJSONObject(0).optJSONObject("message");
+        if (message == null) throw new IllegalStateException("The provider returned no message");
+        AgentData.Completion completion = new AgentData.Completion();
+        completion.text = openAiText(message.opt("content"));
+        JSONArray calls = message.optJSONArray("tool_calls");
+        if (calls != null) {
+            for (int i = 0; i < calls.length(); i++) {
+                JSONObject call = calls.optJSONObject(i);
+                if (call == null) continue;
+                JSONObject fn = call.optJSONObject("function");
+                if (fn == null) continue;
+                AgentData.ToolUse use = new AgentData.ToolUse();
+                use.id = call.optString("id", "call_" + i);
+                use.name = fn.optString("name", "");
+                Object args = fn.opt("arguments");
+                use.arguments = args instanceof JSONObject ? args.toString()
+                        : (args instanceof String ? (String) args : "{}");
+                if (!use.name.isEmpty()) completion.toolUses.add(use);
+            }
+        }
+        return completion;
+    }
+
+    private static String openAiText(Object content) {
+        if (content == null || content == JSONObject.NULL) return "";
+        if (content instanceof String) return (String) content;
+        if (content instanceof JSONArray) {
+            StringBuilder builder = new StringBuilder();
+            JSONArray parts = (JSONArray) content;
+            for (int i = 0; i < parts.length(); i++) {
+                JSONObject part = parts.optJSONObject(i);
+                if (part != null) builder.append(part.optString("text", ""));
+            }
+            return builder.toString();
+        }
+        return String.valueOf(content);
+    }
+
+    private static AgentData.Completion anthropicComplete(ApiKey key, String base, String model,
+                                                          String systemPrompt, List<AgentData.Turn> history,
+                                                          List<AgentData.ToolDef> tools) throws Exception {
+        Map<String, String> headers = baseHeaders();
+        headers.put("x-api-key", key.key.trim());
+        headers.put("anthropic-version", "2023-06-01");
+        headers.put("Content-Type", "application/json");
+        JSONArray messages = new JSONArray();
+        for (int i = 0; i < history.size(); i++) {
+            AgentData.Turn turn = history.get(i);
+            if ("user".equals(turn.role)) {
+                JSONObject msg = new JSONObject();
+                msg.put("role", "user");
+                msg.put("content", turn.text == null ? "" : turn.text);
+                messages.put(msg);
+            } else if ("assistant".equals(turn.role)) {
+                JSONObject msg = new JSONObject();
+                msg.put("role", "assistant");
+                if (turn.toolUses != null && !turn.toolUses.isEmpty()) {
+                    JSONArray blocks = new JSONArray();
+                    if (turn.text != null && !turn.text.isEmpty()) {
+                        JSONObject textBlock = new JSONObject();
+                        textBlock.put("type", "text");
+                        textBlock.put("text", turn.text);
+                        blocks.put(textBlock);
+                    }
+                    for (AgentData.ToolUse use : turn.toolUses) {
+                        JSONObject block = new JSONObject();
+                        block.put("type", "tool_use");
+                        block.put("id", use.id);
+                        block.put("name", use.name);
+                        block.put("input", parseArgs(use.arguments));
+                        blocks.put(block);
+                    }
+                    msg.put("content", blocks);
+                } else {
+                    msg.put("content", turn.text == null ? "" : turn.text);
+                }
+                messages.put(msg);
+            } else if ("tool".equals(turn.role)) {
+                JSONArray blocks = new JSONArray();
+                int j = i;
+                while (j < history.size() && "tool".equals(history.get(j).role)) {
+                    AgentData.Turn toolTurn = history.get(j);
+                    JSONObject block = new JSONObject();
+                    block.put("type", "tool_result");
+                    block.put("tool_use_id", toolTurn.toolUseId);
+                    String content = toolTurn.toolOutput == null ? "" : toolTurn.toolOutput;
+                    if (content.length() > 16000) content = content.substring(0, 16000) + "…[truncated]";
+                    block.put("content", content);
+                    blocks.put(block);
+                    j++;
+                }
+                JSONObject msg = new JSONObject();
+                msg.put("role", "user");
+                msg.put("content", blocks);
+                messages.put(msg);
+                i = j - 1;
+            }
+        }
+        JSONObject body = new JSONObject();
+        body.put("model", model);
+        body.put("max_tokens", 1400);
+        if (systemPrompt != null && !systemPrompt.isEmpty()) body.put("system", systemPrompt);
+        body.put("messages", messages);
+        if (tools != null && !tools.isEmpty()) {
+            JSONArray toolArray = new JSONArray();
+            for (AgentData.ToolDef def : tools) {
+                JSONObject tool = new JSONObject();
+                tool.put("name", def.name);
+                tool.put("description", def.description);
+                tool.put("input_schema", def.schema);
+                toolArray.put(tool);
+            }
+            body.put("tools", toolArray);
+        }
+        HttpResponse response = http(base + "/messages", "POST", headers, body.toString());
+        if (response.error != null) throw new IllegalStateException(response.error);
+        if (response.code < 200 || response.code >= 300)
+            throw new IllegalStateException("HTTP " + response.code + ": " + extractError(response.body, response.code));
+        JSONObject root = new JSONObject(response.body);
+        JSONArray content = root.optJSONArray("content");
+        if (content == null) throw new IllegalStateException("The provider returned no content");
+        AgentData.Completion completion = new AgentData.Completion();
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < content.length(); i++) {
+            JSONObject block = content.optJSONObject(i);
+            if (block == null) continue;
+            String type = block.optString("type", "");
+            if ("text".equals(type)) {
+                text.append(block.optString("text", ""));
+            } else if ("tool_use".equals(type)) {
+                AgentData.ToolUse use = new AgentData.ToolUse();
+                use.id = block.optString("id", "toolu_" + i);
+                use.name = block.optString("name", "");
+                Object input = block.opt("input");
+                use.arguments = input == null || input == JSONObject.NULL ? "{}"
+                        : (input instanceof JSONObject ? input.toString() : String.valueOf(input));
+                if (!use.name.isEmpty()) completion.toolUses.add(use);
+            }
+        }
+        completion.text = text.toString();
+        return completion;
+    }
+
+    private static AgentData.Completion geminiComplete(ApiKey key, String base, String model, String systemPrompt,
+                                                       List<AgentData.Turn> history,
+                                                       List<AgentData.ToolDef> tools) throws Exception {
+        Map<String, String> headers = baseHeaders();
+        headers.put("Content-Type", "application/json");
+        String url = base + "/models/" + URLEncoder.encode(model, "UTF-8").replace("+", "%20")
+                + ":generateContent?key=" + URLEncoder.encode(key.key.trim(), "UTF-8");
+        JSONArray contents = new JSONArray();
+        for (int i = 0; i < history.size(); i++) {
+            AgentData.Turn turn = history.get(i);
+            if ("user".equals(turn.role)) {
+                JSONObject item = new JSONObject();
+                item.put("role", "user");
+                JSONArray parts = new JSONArray();
+                JSONObject part = new JSONObject();
+                part.put("text", turn.text == null ? "" : turn.text);
+                parts.put(part);
+                item.put("parts", parts);
+                contents.put(item);
+            } else if ("assistant".equals(turn.role)) {
+                JSONObject item = new JSONObject();
+                item.put("role", "model");
+                JSONArray parts = new JSONArray();
+                if (turn.text != null && !turn.text.isEmpty()) {
+                    JSONObject textPart = new JSONObject();
+                    textPart.put("text", turn.text);
+                    parts.put(textPart);
+                }
+                if (turn.toolUses != null) {
+                    for (AgentData.ToolUse use : turn.toolUses) {
+                        JSONObject callPart = new JSONObject();
+                        JSONObject functionCall = new JSONObject();
+                        functionCall.put("name", use.name);
+                        functionCall.put("args", parseArgs(use.arguments));
+                        callPart.put("functionCall", functionCall);
+                        parts.put(callPart);
+                    }
+                }
+                item.put("parts", parts);
+                contents.put(item);
+            } else if ("tool".equals(turn.role)) {
+                JSONObject item = new JSONObject();
+                item.put("role", "user");
+                JSONArray parts = new JSONArray();
+                int j = i;
+                while (j < history.size() && "tool".equals(history.get(j).role)) {
+                    AgentData.Turn toolTurn = history.get(j);
+                    JSONObject responsePart = new JSONObject();
+                    JSONObject functionResponse = new JSONObject();
+                    functionResponse.put("name", toolTurn.toolName);
+                    JSONObject responseObj = new JSONObject();
+                    String output = toolTurn.toolOutput == null ? "" : toolTurn.toolOutput;
+                    if (output.length() > 16000) output = output.substring(0, 16000) + "…[truncated]";
+                    responseObj.put("result", output);
+                    functionResponse.put("response", responseObj);
+                    responsePart.put("functionResponse", functionResponse);
+                    parts.put(responsePart);
+                    j++;
+                }
+                item.put("parts", parts);
+                contents.put(item);
+                i = j - 1;
+            }
+        }
+        JSONObject body = new JSONObject();
+        if (systemPrompt != null && !systemPrompt.isEmpty()) {
+            JSONObject systemInstruction = new JSONObject();
+            JSONArray systemParts = new JSONArray();
+            JSONObject systemPart = new JSONObject();
+            systemPart.put("text", systemPrompt);
+            systemParts.put(systemPart);
+            systemInstruction.put("parts", systemParts);
+            body.put("systemInstruction", systemInstruction);
+        }
+        body.put("contents", contents);
+        if (tools != null && !tools.isEmpty()) {
+            JSONArray declarations = new JSONArray();
+            for (AgentData.ToolDef def : tools) {
+                JSONObject fn = new JSONObject();
+                fn.put("name", def.name);
+                fn.put("description", def.description);
+                fn.put("parameters", def.schema);
+                declarations.put(fn);
+            }
+            JSONArray toolArray = new JSONArray();
+            JSONObject toolEntry = new JSONObject();
+            toolEntry.put("functionDeclarations", declarations);
+            toolArray.put(toolEntry);
+            body.put("tools", toolArray);
+        }
+        JSONObject config = new JSONObject();
+        config.put("temperature", 0.3);
+        config.put("maxOutputTokens", 1400);
+        body.put("generationConfig", config);
+        HttpResponse response = http(url, "POST", headers, body.toString());
+        if (response.error != null) throw new IllegalStateException(response.error);
+        if (response.code < 200 || response.code >= 300)
+            throw new IllegalStateException("HTTP " + response.code + ": " + extractError(response.body, response.code));
+        JSONObject root = new JSONObject(response.body);
+        JSONArray candidates = root.optJSONArray("candidates");
+        if (candidates == null || candidates.length() == 0) {
+            JSONObject feedback = root.optJSONObject("promptFeedback");
+            String reason = feedback == null ? "" : feedback.optString("blockReason", "");
+            throw new IllegalStateException(reason.isEmpty() ? "Gemini returned no candidates" : "Blocked: " + reason);
+        }
+        JSONObject content = candidates.getJSONObject(0).optJSONObject("content");
+        if (content == null) throw new IllegalStateException("Gemini returned no content");
+        JSONArray parts = content.optJSONArray("parts");
+        AgentData.Completion completion = new AgentData.Completion();
+        StringBuilder text = new StringBuilder();
+        int callIndex = 0;
+        if (parts != null) {
+            for (int i = 0; i < parts.length(); i++) {
+                JSONObject part = parts.optJSONObject(i);
+                if (part == null) continue;
+                if (part.has("text")) text.append(part.optString("text", ""));
+                JSONObject functionCall = part.optJSONObject("functionCall");
+                if (functionCall != null) {
+                    AgentData.ToolUse use = new AgentData.ToolUse();
+                    use.id = "call_" + (callIndex++) + "_" + System.currentTimeMillis();
+                    use.name = functionCall.optString("name", "");
+                    JSONObject args = functionCall.optJSONObject("args");
+                    use.arguments = args == null ? "{}" : args.toString();
+                    if (!use.name.isEmpty()) completion.toolUses.add(use);
+                }
+            }
+        }
+        completion.text = text.toString();
+        return completion;
+    }
+
     private static Map<String, String> baseHeaders() {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Accept", "application/json");

@@ -26,6 +26,7 @@ import java.util.Locale;
 public class UpdatesActivity extends Activity {
     private static final String PREFS = "folio_settings";
     private static final String PREF_ENDPOINT = "update_endpoint";
+    private static final String PREF_DOWNLOADED_CODE = "ota_downloaded_code";
 
     private SharedPreferences prefs;
     private EditText endpointEdit;
@@ -43,6 +44,8 @@ public class UpdatesActivity extends Activity {
     private boolean checking = false;
     private boolean downloading = false;
     private boolean downloaded = false;
+    private boolean pendingInstall = false;
+    private boolean openedSettingsForInstall = false;
     private String themeId;
 
     @Override
@@ -87,6 +90,28 @@ public class UpdatesActivity extends Activity {
             Glass.applyTheme(this);
             themeId = Glass.THEME_ID;
             recreate();
+            return;
+        }
+        if (pendingInstall && downloaded) {
+            boolean allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                    || getPackageManager().canRequestPackageInstalls();
+            if (allowed) {
+                pendingInstall = false;
+                openedSettingsForInstall = false;
+                installApk();
+            } else {
+                openedSettingsForInstall = false;
+                pendingInstall = false;
+                if (installButton != null) {
+                    installButton.setEnabled(true);
+                    installButton.setAlpha(1f);
+                    installButton.setText("Install update");
+                }
+                if (statusText != null) {
+                    statusText.setTextColor(Glass.ACCENT);
+                    statusText.setText("Install permission is off — allow “Install unknown apps” for Folio, then tap Install update.");
+                }
+            }
         }
     }
 
@@ -364,12 +389,17 @@ public class UpdatesActivity extends Activity {
                         hash = hash.substring(0, 16) + "…";
                     resultMeta.setText("minSdk " + info.minSdk + "  ·  " + humanSize(info.size)
                             + "  ·  sha256 " + hash);
-                    installButton.setText("Download & Install");
+                    java.io.File cachedApk = new java.io.File(LocationHelper.updateDir(UpdatesActivity.this), "folio-update.apk");
+                    boolean cached = cachedApk.exists() && cachedApk.length() > 0
+                            && prefs.getInt(PREF_DOWNLOADED_CODE, -1) == info.versionCode;
+                    downloaded = cached;
+                    installButton.setText(cached ? "Install update" : "Download & Install");
                     installButton.setEnabled(true);
                     installButton.setAlpha(1f);
                     progressBar.setVisibility(View.GONE);
                     progressText.setVisibility(View.GONE);
                     progressText.setTextColor(Glass.MUTED);
+                    if (cached) statusText.setText("Update downloaded · tap Install update");
                     resultCard.setVisibility(View.VISIBLE);
                 } else {
                     statusText.setTextColor(Glass.SUCCESS);
@@ -413,12 +443,23 @@ public class UpdatesActivity extends Activity {
                         installButton.setAlpha(1f);
                         if (ok) {
                             downloaded = true;
+                            pendingInstall = true;
+                            prefs.edit().putInt(PREF_DOWNLOADED_CODE, info.versionCode).apply();
                             progressBar.setProgress(100);
                             progressText.setTextColor(Glass.SUCCESS);
-                            progressText.setText("Download complete · checksum verified");
-                            installButton.setText("Install update");
+                            progressText.setText("Download complete · checksum verified · opening installer");
+                            installButton.setText("Installing…");
+                            installButton.setEnabled(false);
+                            installButton.setAlpha(0.6f);
                             statusText.setTextColor(Glass.SUCCESS);
-                            statusText.setText("Ready to install · tap Install update");
+                            statusText.setText("Ready to install · opening Android installer");
+                            installButton.postDelayed(new Runnable() {
+                                @Override public void run() {
+                                    pendingInstall = false;
+                                    openedSettingsForInstall = false;
+                                    installApk();
+                                }
+                            }, 350);
                         } else {
                             downloaded = false;
                             progressText.setTextColor(Glass.DANGER);
@@ -437,16 +478,31 @@ public class UpdatesActivity extends Activity {
             return;
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
-            Toast.makeText(this, "Allow installs from Folio, then tap Install update again.",
-                    Toast.LENGTH_LONG).show();
-            statusText.setTextColor(Glass.ACCENT);
-            statusText.setText("Allow “Install unknown apps” for Folio, come back, and tap Install update.");
-            try {
-                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + getPackageName())));
-            } catch (Exception ignored) {}
+            pendingInstall = true;
+            if (!openedSettingsForInstall) {
+                openedSettingsForInstall = true;
+                Toast.makeText(this, "Allow installs from Folio — the installer opens automatically when you return.",
+                        Toast.LENGTH_LONG).show();
+                statusText.setTextColor(Glass.ACCENT);
+                statusText.setText("Allow “Install unknown apps” for Folio. The install prompt opens automatically when you come back.");
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (Exception ignored) {}
+            } else {
+                statusText.setTextColor(Glass.ACCENT);
+                statusText.setText("Install permission is still off. Enable it in settings, then return here.");
+            }
+            installButton.setEnabled(true);
+            installButton.setAlpha(1f);
+            installButton.setText("Install update");
             return;
         }
+        pendingInstall = false;
+        openedSettingsForInstall = false;
+        installButton.setEnabled(true);
+        installButton.setAlpha(1f);
+        installButton.setText("Install update");
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(UpdateProvider.uriFor("folio-update.apk"), "application/vnd.android.package-archive");

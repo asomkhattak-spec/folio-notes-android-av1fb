@@ -9,21 +9,21 @@ browser and save pages as notes, and update the APK over the air from Vercel.
 
 ## APK
 
-- `dist/folio-2.1.apk` — signed release APK (also copied to `dist/folio.apk`)
+- `dist/folio-2.2.apk` — signed release APK (also copied to `dist/folio.apk`)
 - `applicationId`: `dev.folio.notes`
-- Version: **2.1** (`versionCode 3`)
+- Version: **2.2** (`versionCode 4`)
 - `minSdk`: 24 (Android 7.0), `targetSdk`: 34
 - Permissions: `INTERNET`, `REQUEST_INSTALL_PACKAGES` (only used for OTA updates)
 - Signing key: `folio-release.keystore` (password `folio123`, alias `folio`)
-- SHA-256: see `sha256sum dist/folio-2.1.apk`
+- SHA-256: see `sha256sum dist/folio-2.2.apk`
 
 Install on a connected device:
 
 ```sh
-adb install -r dist/folio-2.1.apk
+adb install -r dist/folio-2.2.apk
 ```
 
-Or copy `dist/folio-2.1.apk` to the phone and open it (allow installing from
+Or copy `dist/folio-2.2.apk` to the phone and open it (allow installing from
 unknown sources). The same signing key is used for every release, so OTA
 updates install cleanly over an older build.
 
@@ -55,15 +55,28 @@ updates install cleanly over an older build.
   HTTP error with latency.
 - Copy, edit, delete, and re-test keys from glass cards.
 
-### Folio Agent (built-in agent connected to notes and keys)
-- Chat screen with key/model selector, note-context card ("Include note"
-  toggle), quick prompt chips (Summarize note, Improve writing, Find TODOs,
-  Explain code, Write README), and glass chat bubbles.
-- Calls the provider directly with your saved key (no middleman):
-  OpenAI/Groq/OpenRouter/Custom via `/chat/completions`, Anthropic via
-  `/messages`, Gemini via `:generateContent`.
-- Replies can be copied, **Appended to note** (when opened from a note), or
-  **Saved as a new note**; multi-turn history is kept in memory per session.
+### Folio Agent (redesigned chat + real tools)
+- Rebuilt interface: glass header with gradient orb, live status pill, model/key
+  chip and note-context toggle, animated chat bubbles with Markdown rendering
+  (code blocks, bold, bullets, links), bouncing typing dots, custom rotating
+  tool spinners, and a floating glass composer with spring press animations.
+- **Tool calling loop** works with OpenAI-compatible, Anthropic, and Gemini
+  function calling. Replies can be copied, **Appended to note**, or **Saved as
+  a new note**; multi-turn history is kept per session.
+- Tools available to the agent:
+  - `write_file`, `read_file`, `list_files` — persistent workspace files in
+    `filesDir/agent_workspace`
+  - `create_website` — builds an HTML/CSS/JS site in the workspace and shows a
+    stylized preview card with **Open live preview** (native WebView preview
+    screen)
+  - `ask_user` — pauses the agent and renders an interactive **Question Box**
+    with option pills and a custom answer field
+  - `search_news` — pulls latest headlines from Google News RSS + Hacker News
+    with sources, dates, and links
+  - `web_search` and `fetch_url` — DuckDuckGo search and readable page
+    extraction for docs/articles
+- Tool calls render as animated glass cards with running spinner → check/error
+  state and live result summaries.
 
 ### Web browser
 - Native Android **WebView** browser with glass URL bar, back/forward-aware
@@ -72,25 +85,28 @@ updates install cleanly over an older build.
   chars) into a new blue-tinted note.
 - No external browser or browser library needed.
 
-### Over-the-air updates (Vercel)
+### Over-the-air updates (Vercel) — single-tap install
 - **Server:** https://folio-dev-notes.vercel.app/api/update
-- **APK URL:** https://folio-dev-notes.vercel.app/folio-2.1.apk
+- **APK URL:** https://folio-dev-notes.vercel.app/folio-2.2.apk
 - The Updates screen checks the endpoint, compares `versionCode` with the
   installed build, downloads the signed APK with progress, verifies SHA-256,
-  and opens Android's package installer via a private `ContentProvider`
-  (`UpdateProvider`) with a temporary read grant.
+  and **automatically opens Android's package installer** as soon as the
+  download completes — no second "Install update" tap. If the install
+  permission is missing it opens the permission screen once and continues
+  automatically when you return. Installer hand-off uses a private
+  `ContentProvider` (`UpdateProvider`) with a temporary read grant.
 - Endpoint is editable in the app and persisted in preferences.
 - Server response format:
 
 ```json
 {
   "app": "folio-android",
-  "versionCode": 3,
-  "versionName": "2.1",
+  "versionCode": 4,
+  "versionName": "2.2",
   "minSdk": 24,
-  "apkUrl": "https://folio-dev-notes.vercel.app/folio-2.1.apk",
-  "sha256": "e78ed00bec3654d9597427306d6b037a2bff9cdf63d6a40a9c7816aae9905b51",
-  "size": 123707,
+  "apkUrl": "https://folio-dev-notes.vercel.app/folio-2.2.apk",
+  "sha256": "103617bf1b5719c687b43b00cb05f518fa15d84f97a705b3fc4cb76fdeb46c27",
+  "size": 152379,
   "notes": "What changed in this build"
 }
 ```
@@ -117,7 +133,7 @@ ANDROID_HOME=$HOME/Android/Sdk bin/build
 ```
 
 The script uses `aapt2`, `javac`, `d8`, `zipalign`, and `apksigner` directly —
-no Gradle, AndroidX, or third-party libraries. The APK is about 121 KB.
+no Gradle, AndroidX, or third-party libraries. The APK is about 149 KB.
 
 ## How it works
 
@@ -129,8 +145,14 @@ no Gradle, AndroidX, or third-party libraries. The APK is about 121 KB.
 - `src/dev/folio/notes/ProviderClient.java` — `HttpURLConnection` provider
   testing and chat/agent client (no SDK dependencies).
 - `src/dev/folio/notes/VaultActivity.java` — Key Vault UI and key testing.
-- `src/dev/folio/notes/AgentActivity.java` — built-in agent chat and note
-  actions.
+- `src/dev/folio/notes/AgentActivity.java` — redesigned agent chat UI,
+  animated bubbles/tool cards, Question Box, website preview cards.
+- `src/dev/folio/notes/AgentEngine.java` — provider-agnostic tool-calling loop.
+- `src/dev/folio/notes/AgentTools.java`, `AgentData.java` — workspace files,
+  websites, questions, news search, web search, page fetching.
+- `src/dev/folio/notes/MarkdownRenderer.java` — Markdown spans for replies.
+- `src/dev/folio/notes/WebPreviewActivity.java` — live WebView preview of agent
+  websites.
 - `src/dev/folio/notes/BrowserActivity.java` — native WebView browser and
   Save to Note.
 - `src/dev/folio/notes/UpdatesActivity.java`, `UpdateClient.java`,

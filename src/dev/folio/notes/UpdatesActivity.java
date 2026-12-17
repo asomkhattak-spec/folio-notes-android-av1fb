@@ -46,6 +46,8 @@ public class UpdatesActivity extends Activity {
     private boolean downloaded = false;
     private boolean pendingInstall = false;
     private boolean openedSettingsForInstall = false;
+    private View serverCard;
+    private TextView serverToggle;
     private String themeId;
 
     @Override
@@ -76,8 +78,9 @@ public class UpdatesActivity extends Activity {
         column.addView(buildTopBar());
         column.addView(buildInstalledCard());
         column.addView(buildResultCard());
-        column.addView(buildServerCard());
-        column.addView(buildHowCard());
+        serverCard = buildServerCard();
+        serverCard.setVisibility(View.GONE);
+        column.addView(serverCard);
 
         checkForUpdates();
     }
@@ -206,6 +209,22 @@ public class UpdatesActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         statusParams.topMargin = Glass.dpi(this, 10f);
         card.addView(statusText, statusParams);
+
+        serverToggle = Glass.text(this, "Update server settings ▾", 12f, Glass.MUTED, false);
+        serverToggle.setGravity(Gravity.CENTER);
+        serverToggle.setPadding(Glass.dpi(this, 8f), Glass.dpi(this, 10f), Glass.dpi(this, 8f), Glass.dpi(this, 4f));
+        LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        toggleParams.topMargin = Glass.dpi(this, 6f);
+        card.addView(serverToggle, toggleParams);
+        serverToggle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (serverCard == null) return;
+                boolean show = serverCard.getVisibility() != View.VISIBLE;
+                serverCard.setVisibility(show ? View.VISIBLE : View.GONE);
+                serverToggle.setText(show ? "Hide server settings ▴" : "Update server settings ▾");
+            }
+        });
         return card;
     }
 

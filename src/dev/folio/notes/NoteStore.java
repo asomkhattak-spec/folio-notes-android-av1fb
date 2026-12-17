@@ -105,13 +105,13 @@ public class NoteStore {
         Note note = Note.createNew();
         note.title = "Welcome to Folio";
         note.tint = "accent";
-        note.body = "A calm place for your thoughts. Everything saves as you type.\n\n"
-                + "Try this:\n"
-                + "• Tap + to create a note, or ✦ for developer templates\n"
-                + "• Switch Note / Code / List in the editor footer\n"
-                + "• Tap the colored dots to tint a note\n"
-                + "• Tap the pin to keep a note at the top\n\n"
-                + "Deleted a note by mistake? Tap Undo while the toast is showing.";
+        note.body = "Folio keeps your notes simple and fast. Everything saves as you type.\n\n"
+                + "Quick start:\n"
+                + "• Tap + to write a new note\n"
+                + "• Tap ⋯ for templates, daily note, sort, Archive, Recycle Bin and tools\n"
+                + "• Inside a note, ⋯ has duplicate, undo/redo, preview, share and Focus mode\n"
+                + "• Switch Note / Code / List with the pill in the editor footer\n\n"
+                + "Deleted a note? Tap Undo right away, or restore it from the Recycle Bin for 30 days.";
         notes.add(note);
         sortNotes();
     }

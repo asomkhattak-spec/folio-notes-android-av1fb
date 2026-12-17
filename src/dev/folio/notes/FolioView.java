@@ -433,26 +433,14 @@ public class FolioView extends ViewGroup {
         searchTextRect.set(searchRect.left + dp(42), searchRect.top + dp(6), searchRect.right - dp(40), searchRect.bottom - dp(6));
         clearRect.set(searchRect.right - dp(38), searchRect.centerY() - dp(18), searchRect.right, searchRect.centerY() + dp(18));
         composeRect.set(w - dp(22) - dp(44), headerTop + dp(1), w - dp(22), headerTop + dp(1) + dp(44));
-        float templateSize = dp(38);
-        templateRect.set(composeRect.left - dp(8) - templateSize, composeRect.centerY() - templateSize / 2f,
-                composeRect.left - dp(8), composeRect.centerY() + templateSize / 2f);
-        moreRect.set(templateRect.left - dp(8) - templateSize, templateRect.top,
-                templateRect.left - dp(8), templateRect.bottom);
+        float actionSize = dp(38);
+        moreRect.set(composeRect.left - dp(10) - actionSize, composeRect.centerY() - actionSize / 2f,
+                composeRect.left - dp(10), composeRect.centerY() + actionSize / 2f);
+        templateRect.setEmpty();
 
         float countBaseline = searchRect.bottom + dp(24);
         listTop = countBaseline + dp(10);
-        float dockH = dp(64);
-        float dockW = Math.min(w - dp(24), dp(384));
-        float dockLeft = (w - dockW) / 2f;
-        float dockTop = h - dp(14) - dockH;
-        dockRect.set(dockLeft, dockTop, dockLeft + dockW, dockTop + dockH);
-        float dockItemW = dockW / 5f;
-        dockVaultRect.set(dockLeft, dockTop, dockLeft + dockItemW, dockTop + dockH);
-        dockAgentRect.set(dockLeft + dockItemW, dockTop, dockLeft + dockItemW * 2f, dockTop + dockH);
-        dockWebRect.set(dockLeft + dockItemW * 2f, dockTop, dockLeft + dockItemW * 3f, dockTop + dockH);
-        dockThemesRect.set(dockLeft + dockItemW * 3f, dockTop, dockLeft + dockItemW * 4f, dockTop + dockH);
-        dockUpdateRect.set(dockLeft + dockItemW * 4f, dockTop, dockLeft + dockW, dockTop + dockH);
-        listBottom = dockTop - dp(8);
+        listBottom = h - dp(12);
 
         topBarTop = dp(12);
         topBarH = dp(42);
@@ -930,22 +918,25 @@ public class FolioView extends ViewGroup {
         if (!(getContext() instanceof Activity)) return;
         final Activity activity = (Activity) getContext();
         List<ActionSheet.Action> actions = new ArrayList<>();
-        actions.add(new ActionSheet.Action(1, gridMode ? "☰" : "▦",
-                gridMode ? "List view" : "Grid view",
-                gridMode ? "Switch back to full-width note cards" : "Two-column dense grid for scanning", false, true));
-        actions.add(new ActionSheet.Action(2, "↕", "Sort by last edited", "Newest edits first", "edited".equals(sortMode), true));
-        actions.add(new ActionSheet.Action(3, "◷", "Sort by date created", "Newest notes first", "created".equals(sortMode), true));
-        actions.add(new ActionSheet.Action(4, "Aa", "Sort by title", "Alphabetical A → Z", "title".equals(sortMode), true));
-        actions.add(new ActionSheet.Action(5, "◷", "Today's daily note", "Open or create a daily log for today", false, true));
-        actions.add(new ActionSheet.Action(6, "▣", "Archive", store.archivedNotes().size() + " archived notes", false, true));
-        actions.add(new ActionSheet.Action(7, "♻", "Recycle Bin", store.trashedNotes().size()
-                + " in trash · auto-purge after 30 days", false, true));
-        actions.add(new ActionSheet.Action(8, "↧", "Share JSON backup", "Export all notes through the Android share sheet", false, true));
-        ActionSheet.show(activity, "Notes", "View, sort, library and backup", actions,
+        actions.add(new ActionSheet.Action(1, "✦", "Templates", "Meeting notes, checklist, bug report, daily log…", false, true));
+        actions.add(new ActionSheet.Action(2, "◷", "Today's daily note", "Open or create today's log", false, true));
+        actions.add(new ActionSheet.Action(3, "✧", "Ask Folio Agent", "Chat with AI using your notes", false, true));
+        actions.add(new ActionSheet.Action(4, gridMode ? "☰" : "▦", gridMode ? "List view" : "Grid view",
+                "Switch between full cards and a 2-column grid", false, true));
+        actions.add(new ActionSheet.Action(5, "↕", "Sort notes",
+                ("edited".equals(sortMode) ? "Last edited" : ("created".equals(sortMode) ? "Date created" : "Title")), false, true));
+        actions.add(new ActionSheet.Action(6, "▣", "Archive", store.archivedNotes().size() + " archived", false, true));
+        actions.add(new ActionSheet.Action(7, "♻", "Recycle Bin", store.trashedNotes().size() + " in trash · 30-day auto-purge", false, true));
+        actions.add(new ActionSheet.Action(8, "⚒", "Developer tools", "Key Vault, Browser, Themes, Updates", false, true));
+        actions.add(new ActionSheet.Action(9, "↧", "Share JSON backup", "Export all notes", false, true));
+        ActionSheet.show(activity, "Notes", "Everything in one place", actions,
                 new ActionSheet.Callback() {
                     @Override public void onAction(int id) {
                         switch (id) {
-                            case 1:
+                            case 1: showTemplatePicker(); break;
+                            case 2: openDailyNote(); break;
+                            case 3: launchAgent(null); break;
+                            case 4:
                                 gridMode = !gridMode;
                                 prefs.edit().putString("view_mode", gridMode ? "grid" : "list").apply();
                                 visuals.clear();
@@ -954,14 +945,50 @@ public class FolioView extends ViewGroup {
                                 invalidate();
                                 Toast.makeText(activity, gridMode ? "Grid view" : "List view", Toast.LENGTH_SHORT).show();
                                 break;
-                            case 2: setSortMode("edited"); break;
-                            case 3: setSortMode("created"); break;
-                            case 4: setSortMode("title"); break;
-                            case 5: openDailyNote(); break;
+                            case 5: showSortSheet(); break;
                             case 6: openLibrary(LibraryActivity.MODE_ARCHIVE); break;
                             case 7: openLibrary(LibraryActivity.MODE_TRASH); break;
-                            case 8: shareBackup(); break;
+                            case 8: showDeveloperTools(); break;
+                            case 9: shareBackup(); break;
                         }
+                    }
+                });
+    }
+
+    private void showSortSheet() {
+        if (!(getContext() instanceof Activity)) return;
+        Activity activity = (Activity) getContext();
+        List<ActionSheet.Action> actions = new ArrayList<>();
+        actions.add(new ActionSheet.Action(21, "↕", "Last edited", "Most recently changed first", "edited".equals(sortMode), true));
+        actions.add(new ActionSheet.Action(22, "◷", "Date created", "Newest notes first", "created".equals(sortMode), true));
+        actions.add(new ActionSheet.Action(23, "Aa", "Title", "Alphabetical A → Z", "title".equals(sortMode), true));
+        ActionSheet.show(activity, "Sort notes", "Choose how your list is ordered", actions,
+                new ActionSheet.Callback() {
+                    @Override public void onAction(int id) {
+                        if (id == 21) setSortMode("edited");
+                        else if (id == 22) setSortMode("created");
+                        else if (id == 23) setSortMode("title");
+                    }
+                });
+    }
+
+    private void showDeveloperTools() {
+        if (!(getContext() instanceof Activity)) return;
+        final Activity activity = (Activity) getContext();
+        List<ActionSheet.Action> actions = new ArrayList<>();
+        actions.add(new ActionSheet.Action(31, "✧", "Folio Agent", "AI chat, files, websites, news", false, true));
+        actions.add(new ActionSheet.Action(32, "⚿", "Key Vault", "Save and test encrypted API keys", false, true));
+        actions.add(new ActionSheet.Action(33, "◎", "Web Browser", "Browse pages and save to a note", false, true));
+        actions.add(new ActionSheet.Action(34, "◈", "Themes", "30 glass palettes", false, true));
+        actions.add(new ActionSheet.Action(35, "↧", "Updates", "Over-the-air builds", false, true));
+        ActionSheet.show(activity, "Developer tools", "Optional extras — notes work fine without them", actions,
+                new ActionSheet.Callback() {
+                    @Override public void onAction(int id) {
+                        if (id == 31) launchAgent(null);
+                        else if (id == 32) openScreen(VaultActivity.class);
+                        else if (id == 33) openScreen(BrowserActivity.class);
+                        else if (id == 34) openScreen(ThemesActivity.class);
+                        else if (id == 35) openScreen(UpdatesActivity.class);
                     }
                 });
     }
@@ -1741,7 +1768,6 @@ public class FolioView extends ViewGroup {
             for (CardLayout cl : cards) drawCard(c, cl);
             c.restore();
         }
-        drawDock(c, t);
     }
 
     private void drawDock(Canvas c, float t) {
@@ -1837,23 +1863,6 @@ public class FolioView extends ViewGroup {
         c.drawCircle(mcx - dp(6), mcy, dp(1.8f), paint);
         c.drawCircle(mcx, mcy, dp(1.8f), paint);
         c.drawCircle(mcx + dp(6), mcy, dp(1.8f), paint);
-        c.restore();
-
-        // Template shelf button — glass circle with sparkle mark.
-        float tcx = templateRect.centerX();
-        float tcy = templateRect.centerY();
-        float tpress = pressValue("templates");
-        float tscale = 1f - 0.12f * tpress;
-        c.save();
-        c.scale(tscale, tscale, tcx, tcy);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(withAlpha(0xFFFFFFFF, 0.06f + 0.05f * tpress));
-        c.drawCircle(tcx, tcy, dp(19f), paint);
-        stroke.setStyle(Paint.Style.STROKE);
-        stroke.setStrokeWidth(dp(1));
-        stroke.setColor(withAlpha(ACCENT, 0.28f + 0.25f * tpress));
-        c.drawCircle(tcx, tcy, dp(18.5f), stroke);
-        drawSparkles(c, tcx, tcy, dp(8.2f), ACCENT, 0.95f);
         c.restore();
 
         float cx = composeRect.centerX();
@@ -2287,7 +2296,7 @@ public class FolioView extends ViewGroup {
         int chars = bodyText.length();
         int minutes = Math.max(1, (int) Math.ceil(words / 200.0));
         configText(11.5f, sans, TEXT_DIM, 0f);
-        String wordLabel = words + "w  ·  " + chars + "c  ·  " + minutes + "m";
+        String wordLabel = words + (words == 1 ? " word" : " words") + "  ·  " + minutes + " min";
         drawTextCenteredY(c, wordLabel, kindRect.right + dp(10), footerBaseline);
         if (note != null) {
             String edited = "Edited " + dateLabel(note.updatedAt);
@@ -2773,19 +2782,7 @@ public class FolioView extends ViewGroup {
                     }
                     return true;
                 }
-                if (dockRect.contains(x, y)) {
-                    if (dockVaultRect.contains(x, y)) pressedControl = "dock_vault";
-                    else if (dockAgentRect.contains(x, y)) pressedControl = "dock_agent";
-                    else if (dockWebRect.contains(x, y)) pressedControl = "dock_web";
-                    else if (dockThemesRect.contains(x, y)) pressedControl = "dock_themes";
-                    else if (dockUpdateRect.contains(x, y)) pressedControl = "dock_update";
-                    if (pressedControl != null) {
-                        setPressed(pressedControl, true);
-                        return true;
-                    }
-                }
                 if (moreRect.contains(x, y)) { pressedControl = "more"; setPressed("more", true); return true; }
-                if (templateRect.contains(x, y)) { pressedControl = "templates"; setPressed("templates", true); return true; }
                 if (composeRect.contains(x, y)) { pressedControl = "compose"; setPressed("compose", true); return true; }
                 if (!query.isEmpty() && clearRect.contains(x, y)) { pressedControl = "clear"; setPressed("clear", true); return true; }
                 if (searchRect.contains(x, y)) {
@@ -2864,8 +2861,6 @@ public class FolioView extends ViewGroup {
                         setTint(Integer.parseInt(ctrl.substring(4)));
                     } else if ("kind".equals(ctrl) && kindRect.contains(x, y)) {
                         cycleKind();
-                    } else if ("templates".equals(ctrl) && templateRect.contains(x, y)) {
-                        showTemplatePicker();
                     } else if ("compose".equals(ctrl) && composeRect.contains(x, y)) {
                         newNote();
                     } else if ("clear".equals(ctrl) && clearRect.contains(x, y)) {
@@ -2875,16 +2870,6 @@ public class FolioView extends ViewGroup {
                         else newNote();
                     } else if ("agent".equals(ctrl) && agentPillRect.contains(x, y)) {
                         launchAgent(activeId);
-                    } else if ("dock_vault".equals(ctrl) && dockVaultRect.contains(x, y)) {
-                        openScreen(VaultActivity.class);
-                    } else if ("dock_agent".equals(ctrl) && dockAgentRect.contains(x, y)) {
-                        launchAgent(null);
-                    } else if ("dock_web".equals(ctrl) && dockWebRect.contains(x, y)) {
-                        openScreen(BrowserActivity.class);
-                    } else if ("dock_themes".equals(ctrl) && dockThemesRect.contains(x, y)) {
-                        openScreen(ThemesActivity.class);
-                    } else if ("dock_update".equals(ctrl) && dockUpdateRect.contains(x, y)) {
-                        openScreen(UpdatesActivity.class);
                     }
                     return true;
                 }

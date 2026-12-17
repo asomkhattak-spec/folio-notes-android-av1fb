@@ -3,6 +3,7 @@ package dev.folio.notes;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Canvas;
@@ -117,6 +118,8 @@ public class FolioView extends ViewGroup {
     private final RectF dockThemesRect = new RectF();
     private final RectF dockUpdateRect = new RectF();
     private final RectF agentPillRect = new RectF();
+    private final RectF templateRect = new RectF();
+    private final RectF kindRect = new RectF();
     private final List<RectF> tintRects = new ArrayList<>();
 
     private float headerTop;
@@ -155,6 +158,9 @@ public class FolioView extends ViewGroup {
         float height;
         StaticLayout preview;
         CardVisual visual;
+        String kind = "text";
+        int checkedCount = 0;
+        int totalCount = 0;
     }
 
     private final List<CardLayout> cards = new ArrayList<>();
@@ -205,6 +211,7 @@ public class FolioView extends ViewGroup {
 
     private boolean attached = false;
     private boolean windowVisible = true;
+    private boolean applyingCodeSpans = false;
 
     public FolioView(Context context, NoteStore store) {
         super(context);
@@ -328,7 +335,11 @@ public class FolioView extends ViewGroup {
         bodyEdit.setOverScrollMode(View.OVER_SCROLL_NEVER);
         bodyEdit.addTextChangedListener(new SimpleWatcher() {
             @Override public void afterTextChanged(Editable s) {
-                if (!loadingFields) onBodyEdited(s.toString());
+                if (applyingCodeSpans) return;
+                if (!loadingFields) {
+                    onBodyEdited(s.toString());
+                    if (isActiveKind("code")) applyCodeSpans();
+                }
             }
         });
 
@@ -379,6 +390,9 @@ public class FolioView extends ViewGroup {
         searchTextRect.set(searchRect.left + dp(42), searchRect.top + dp(6), searchRect.right - dp(40), searchRect.bottom - dp(6));
         clearRect.set(searchRect.right - dp(38), searchRect.centerY() - dp(18), searchRect.right, searchRect.centerY() + dp(18));
         composeRect.set(w - dp(22) - dp(44), headerTop + dp(1), w - dp(22), headerTop + dp(1) + dp(44));
+        float templateSize = dp(38);
+        templateRect.set(composeRect.left - dp(8) - templateSize, composeRect.centerY() - templateSize / 2f,
+                composeRect.left - dp(8), composeRect.centerY() + templateSize / 2f);
 
         float countBaseline = searchRect.bottom + dp(24);
         listTop = countBaseline + dp(10);
@@ -416,6 +430,7 @@ public class FolioView extends ViewGroup {
         titleRect.set(dp(22), titleTop, w - dp(22), titleTop + dp(46));
         float bodyTop = titleRect.bottom + dp(6);
         footerBaseline = h - dp(18);
+        kindRect.set(dp(22), footerBaseline - dp(15), dp(22) + dp(88), footerBaseline + dp(13));
         float bodyBottom = Math.max(bodyTop + dp(36), h - dp(44));
         bodyRect.set(dp(22), bodyTop, w - dp(22), bodyBottom);
 
@@ -436,17 +451,35 @@ public class FolioView extends ViewGroup {
         int index = 0;
         for (Note note : visible) {
             present.add(note.id);
-            String preview = collapseWhitespace(note.body);
+            String kind = note.kind == null ? "text" : note.kind;
+            int checkedCount = 0;
+            int totalCount = 0;
+            String preview;
+            if ("checklist".equals(kind)) {
+                preview = checklistPreview(note.body);
+                int[] counts = checklistCounts(note.body);
+                checkedCount = counts[0];
+                totalCount = counts[1];
+            } else {
+                preview = collapseWhitespace(note.body);
+            }
             StaticLayout previewLayout = null;
             float previewH = 0f;
             if (!preview.isEmpty()) {
                 TextPaint pp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-                pp.setTextSize(sp(13.5f));
-                pp.setTypeface(sans);
-                pp.setColor(0xFF9696A8);
+                if ("code".equals(kind)) {
+                    pp.setTextSize(sp(12.5f));
+                    pp.setTypeface(Typeface.MONOSPACE);
+                    pp.setColor(0xFFA9BAD6);
+                } else {
+                    pp.setTextSize(sp(13.5f));
+                    pp.setTypeface(sans);
+                    pp.setColor(0xFF9696A8);
+                }
+                int maxLines = "text".equals(kind) ? 2 : 3;
                 previewLayout = StaticLayout.Builder.obtain(preview, 0, preview.length(), pp, (int) previewWidth)
                         .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                        .setMaxLines(2)
+                        .setMaxLines(maxLines)
                         .setEllipsize(TextUtils.TruncateAt.END)
                         .setLineSpacing(0f, 1.08f)
                         .setIncludePad(false)
@@ -482,6 +515,9 @@ public class FolioView extends ViewGroup {
             cl.height = h;
             cl.preview = previewLayout;
             cl.visual = visual;
+            cl.kind = kind;
+            cl.checkedCount = checkedCount;
+            cl.totalCount = totalCount;
             next.add(cl);
             top += h + dp(10);
             index++;
@@ -542,6 +578,41 @@ public class FolioView extends ViewGroup {
     private static String collapseWhitespace(String text) {
         if (text == null) return "";
         return text.replaceAll("\\s+", " ").trim();
+    }
+
+    private static String checklistPreview(String body) {
+        if (body == null) return "";
+        StringBuilder builder = new StringBuilder();
+        String[] lines = body.replace("\r\n", "\n").replace('\r', '\n').split("\n");
+        for (String raw : lines) {
+            String line = raw.trim();
+            if (line.isEmpty()) continue;
+            String item = null;
+            if (line.startsWith("- [ ] ") || line.startsWith("* [ ] ")) item = "☐ " + line.substring(6);
+            else if (line.startsWith("- [x] ") || line.startsWith("- [X] ") || line.startsWith("* [x] ") || line.startsWith("* [X] ")) item = "☑ " + line.substring(6);
+            else if (line.equals("- [ ]") || line.equals("* [ ]")) item = "☐";
+            else if (line.equals("- [x]") || line.equals("* [x]") || line.equals("- [X]") || line.equals("* [X]")) item = "☑";
+            if (item == null) item = line.replaceAll("\\s+", " ");
+            if (builder.length() > 0) builder.append("   ");
+            builder.append(item);
+        }
+        return builder.toString();
+    }
+
+    private static int[] checklistCounts(String body) {
+        int checked = 0;
+        int total = 0;
+        if (body == null) return new int[]{0, 0};
+        String[] lines = body.replace("\r\n", "\n").replace('\r', '\n').split("\n");
+        for (String raw : lines) {
+            String line = raw.trim();
+            if (line.startsWith("- [ ]") || line.startsWith("* [ ]")) total++;
+            else if (line.startsWith("- [x]") || line.startsWith("- [X]") || line.startsWith("* [x]") || line.startsWith("* [X]")) {
+                total++;
+                checked++;
+            }
+        }
+        return new int[]{checked, total};
     }
 
     @Override
@@ -651,7 +722,83 @@ public class FolioView extends ViewGroup {
         bodyEdit.setSelection(0);
         bodyEdit.scrollTo(0, 0);
         loadingFields = false;
+        applyKindToEditor(note);
         invalidate();
+    }
+
+    private boolean isActiveKind(String kind) {
+        Note note = activeId == null ? null : store.find(activeId);
+        return note != null && kind.equals(note.kind);
+    }
+
+    private void applyCodeSpans() {
+        applyingCodeSpans = true;
+        try {
+            CodeHighlighter.apply(bodyEdit.getText(), ACCENT);
+        } finally {
+            applyingCodeSpans = false;
+        }
+    }
+
+    private void applyKindToEditor(Note note) {
+        String kind = note == null || note.kind == null ? "text" : note.kind;
+        if ("code".equals(kind)) {
+            bodyEdit.setTypeface(Typeface.MONOSPACE);
+            bodyEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            bodyEdit.setLineSpacing(0f, 1.18f);
+            applyCodeSpans();
+        } else {
+            bodyEdit.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            bodyEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, "checklist".equals(kind) ? 16f : 17f);
+            bodyEdit.setLineSpacing(0f, "checklist".equals(kind) ? 1.45f : 1.32f);
+            applyingCodeSpans = true;
+            try {
+                CodeHighlighter.clear(bodyEdit.getText());
+            } finally {
+                applyingCodeSpans = false;
+            }
+        }
+    }
+
+    private void cycleKind() {
+        if (activeId == null) return;
+        Note note = store.find(activeId);
+        if (note == null) return;
+        String kind = note.kind == null ? "text" : note.kind;
+        if ("text".equals(kind)) note.kind = "code";
+        else if ("code".equals(kind)) note.kind = "checklist";
+        else note.kind = "text";
+        note.updatedAt = System.currentTimeMillis();
+        applyKindToEditor(note);
+        markDirty();
+        invalidate();
+    }
+
+    private void showTemplatePicker() {
+        if (!(getContext() instanceof Activity)) return;
+        hideKeyboard();
+        if (searchEdit.hasFocus()) searchEdit.clearFocus();
+        TemplatePicker.show((Activity) getContext(), new TemplatePicker.Callback() {
+            @Override public void onPick(TemplatePicker.Template template) {
+                createFromTemplate(template);
+            }
+        });
+    }
+
+    private void createFromTemplate(TemplatePicker.Template template) {
+        if (openAnimator != null && openAnimator.isRunning()) return;
+        if (!query.isEmpty() || searchEdit.length() > 0) clearSearch(false);
+        Note note = store.createNote();
+        note.title = template.title;
+        note.body = template.body;
+        note.tint = template.tint;
+        note.kind = template.kind;
+        note.updatedAt = System.currentTimeMillis();
+        store.saveNow();
+        openEditor(note);
+        if (template.title.isEmpty() && template.body.isEmpty()) {
+            handler.postDelayed(focusTitleRunnable, 320);
+        }
     }
 
     private void clearActiveEditors() {
@@ -902,6 +1049,10 @@ public class FolioView extends ViewGroup {
         searchEdit.setHighlightColor(highlight);
         titleEdit.setHighlightColor(highlight);
         bodyEdit.setHighlightColor(highlight);
+        if (editorOpen && activeId != null) {
+            Note active = store.find(activeId);
+            if (active != null) applyKindToEditor(active);
+        }
         invalidate();
     }
 
@@ -1302,6 +1453,23 @@ public class FolioView extends ViewGroup {
         float cy = headerTop + headerH / 2f;
         drawTextCenteredY(c, "Folio", dp(22), cy);
 
+        // Template shelf button — glass circle with sparkle mark.
+        float tcx = templateRect.centerX();
+        float tcy = templateRect.centerY();
+        float tpress = pressValue("templates");
+        float tscale = 1f - 0.12f * tpress;
+        c.save();
+        c.scale(tscale, tscale, tcx, tcy);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(withAlpha(0xFFFFFFFF, 0.06f + 0.05f * tpress));
+        c.drawCircle(tcx, tcy, dp(19f), paint);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(dp(1));
+        stroke.setColor(withAlpha(ACCENT, 0.28f + 0.25f * tpress));
+        c.drawCircle(tcx, tcy, dp(18.5f), stroke);
+        drawSparkles(c, tcx, tcy, dp(8.2f), ACCENT, 0.95f);
+        c.restore();
+
         float cx = composeRect.centerX();
         float cyb = composeRect.centerY();
         float press = pressValue("compose");
@@ -1435,6 +1603,19 @@ public class FolioView extends ViewGroup {
         float footerCenter = y + h - dp(14) - dp(8);
         configText(11f, sans, TEXT_DIM, 0f);
         drawTextCenteredY(c, dateLabel(cl.note.updatedAt), left, footerCenter);
+        float badgeRight = right - dp(13);
+        if ("code".equals(cl.kind)) {
+            configText(10.5f, bold, withAlpha(ACCENT, 0.85f), 0f);
+            String badge = "</>";
+            float bw = textPaint.measureText(badge);
+            drawTextCenteredY(c, badge, badgeRight - bw, footerCenter);
+        } else if ("checklist".equals(cl.kind) && cl.totalCount > 0) {
+            configText(10.5f, mediumType,
+                    cl.checkedCount == cl.totalCount ? 0xFF30D158 : 0xFF8F8FA3, 0f);
+            String badge = cl.checkedCount + "/" + cl.totalCount;
+            float bw = textPaint.measureText(badge);
+            drawTextCenteredY(c, badge, badgeRight - bw, footerCenter);
+        }
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(colorForTint(cl.note.tint));
         c.drawCircle(right - dp(3), footerCenter, dp(3), paint);
@@ -1625,15 +1806,32 @@ public class FolioView extends ViewGroup {
 
         drawAgentPill(c);
 
-        // Footer text.
+        // Kind pill (tap cycles Note → Code → Checklist) + stats + edited date.
+        String kind = note == null || note.kind == null ? "text" : note.kind;
+        String kindLabel = "code".equals(kind) ? "</>  Code" : ("checklist".equals(kind) ? "☑  List" : "Aa  Note");
+        float kpress = pressValue("kind");
+        float kscale = 1f - 0.08f * kpress;
+        c.save();
+        c.scale(kscale, kscale, kindRect.centerX(), kindRect.centerY());
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(withAlpha(ACCENT, 0.12f + 0.08f * kpress));
+        c.drawRoundRect(kindRect, dp(14), dp(14), paint);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(dp(1));
+        stroke.setColor(withAlpha(ACCENT, 0.34f));
+        c.drawRoundRect(kindRect, dp(14), dp(14), stroke);
+        configText(11f, bold, ACCENT, 0f);
+        drawTextCenteredX(c, kindLabel, kindRect.centerX(), kindRect.centerY());
+        c.restore();
+
         int words = wordCount(note == null ? "" : note.body);
         configText(12f, sans, TEXT_DIM, 0f);
         String wordLabel = words == 1 ? "1 word" : words + " words";
-        drawTextCenteredY(c, wordLabel, dp(22), footerBaseline);
+        drawTextCenteredY(c, wordLabel, kindRect.right + dp(10), footerBaseline);
         if (note != null) {
             String edited = "Edited " + dateLabel(note.updatedAt);
             float tw = textPaint.measureText(edited);
-            c.drawText(edited, W - dp(22) - tw, footerBaseline + textPaint.getFontMetrics().descent / 2f - dp(1), textPaint);
+            drawTextCenteredY(c, edited, W - dp(22) - tw, footerBaseline);
         }
     }
 
@@ -2105,6 +2303,11 @@ public class FolioView extends ViewGroup {
                         setPressed("agent", true);
                         return true;
                     }
+                    if (kindRect.contains(x, y)) {
+                        pressedControl = "kind";
+                        setPressed("kind", true);
+                        return true;
+                    }
                     return true;
                 }
                 if (dockRect.contains(x, y)) {
@@ -2118,6 +2321,7 @@ public class FolioView extends ViewGroup {
                         return true;
                     }
                 }
+                if (templateRect.contains(x, y)) { pressedControl = "templates"; setPressed("templates", true); return true; }
                 if (composeRect.contains(x, y)) { pressedControl = "compose"; setPressed("compose", true); return true; }
                 if (!query.isEmpty() && clearRect.contains(x, y)) { pressedControl = "clear"; setPressed("clear", true); return true; }
                 if (searchRect.contains(x, y)) {
@@ -2190,6 +2394,10 @@ public class FolioView extends ViewGroup {
                         deleteActive();
                     } else if (ctrl.startsWith("tint") && tintRects.get(Integer.parseInt(ctrl.substring(4))).contains(x, y)) {
                         setTint(Integer.parseInt(ctrl.substring(4)));
+                    } else if ("kind".equals(ctrl) && kindRect.contains(x, y)) {
+                        cycleKind();
+                    } else if ("templates".equals(ctrl) && templateRect.contains(x, y)) {
+                        showTemplatePicker();
                     } else if ("compose".equals(ctrl) && composeRect.contains(x, y)) {
                         newNote();
                     } else if ("clear".equals(ctrl) && clearRect.contains(x, y)) {

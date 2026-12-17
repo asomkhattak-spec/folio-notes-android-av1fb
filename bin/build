@@ -12,7 +12,7 @@ SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 BT="$SDK/build-tools/34.0.0"
 PLATFORM="$SDK/platforms/android-34/android.jar"
 BUILD="$ROOT/build"
-APK="$ROOT/dist/folio-2.2.apk"
+APK="$ROOT/dist/folio-2.3.apk"
 
 if [ ! -f "$BT/aapt2" ] || [ ! -f "$PLATFORM" ]; then
     echo "Android SDK build-tools 34.0.0 and platform android-34 are required in $SDK" >&2

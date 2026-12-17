@@ -82,7 +82,8 @@ public class NoteStore {
         note.tint = "accent";
         note.body = "A calm place for your thoughts. Everything saves as you type.\n\n"
                 + "Try this:\n"
-                + "• Tap + to create a note\n"
+                + "• Tap + to create a note, or ✦ for developer templates\n"
+                + "• Switch Note / Code / List in the editor footer\n"
                 + "• Tap the colored dots to tint a note\n"
                 + "• Tap the pin to keep a note at the top\n\n"
                 + "Deleted a note by mistake? Tap Undo while the toast is showing.";

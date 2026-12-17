@@ -9,21 +9,21 @@ browser and save pages as notes, and update the APK over the air from Vercel.
 
 ## APK
 
-- `dist/folio-2.2.apk` — signed release APK (also copied to `dist/folio.apk`)
+- `dist/folio-2.3.apk` — signed release APK (also copied to `dist/folio.apk`)
 - `applicationId`: `dev.folio.notes`
-- Version: **2.2** (`versionCode 4`)
+- Version: **2.3** (`versionCode 5`)
 - `minSdk`: 24 (Android 7.0), `targetSdk`: 34
 - Permissions: `INTERNET`, `REQUEST_INSTALL_PACKAGES` (only used for OTA updates)
 - Signing key: `folio-release.keystore` (password `folio123`, alias `folio`)
-- SHA-256: see `sha256sum dist/folio-2.2.apk`
+- SHA-256: see `sha256sum dist/folio-2.3.apk`
 
 Install on a connected device:
 
 ```sh
-adb install -r dist/folio-2.2.apk
+adb install -r dist/folio-2.3.apk
 ```
 
-Or copy `dist/folio-2.2.apk` to the phone and open it (allow installing from
+Or copy `dist/folio-2.3.apk` to the phone and open it (allow installing from
 unknown sources). The same signing key is used for every release, so OTA
 updates install cleanly over an older build.
 
@@ -35,6 +35,18 @@ updates install cleanly over an older build.
   card entrances, smooth list reordering and slide-in editor transitions.
 - Notes list with search, pinned notes, seven tint colors, previews, dates,
   delete with Undo toast, and a floating glass dock for developer tools.
+- **Developer templates sheet** — tap the ✦ button in the header to create
+  notes from: Blank note, Code snippet, Bug report, API request, Checklist,
+  Meeting notes, Project README, Reading notes, Daily dev log.
+- **Three note kinds** — tap the kind pill in the editor footer to cycle
+  `Aa Note` → `</> Code` → `☑ List`:
+  - **Code** notes switch the editor to monospace with lightweight syntax
+    highlighting (strings, comments, keywords, numbers) and code previews.
+  - **Checklist** notes parse `- [ ]` / `- [x]` items into ☐/☑ previews with a
+    completion count (`2/5`) on the note card.
+  - Text notes keep the clean writing layout.
+- **Live word count, edited time, search across templates/code/checklists**;
+  JSON storage stays backward-compatible (`kind` field defaults to `text`).
 - **30 built-in glass themes** — from Amber Glass and Tokyo Night to
   Cyberpunk, Dracula, Catppuccin Mocha, Gruvbox Glow, Nord Frost, Opal, Magma,
   Sakura Dusk and Royal Gold. Each theme recolors the backdrop gradient, three
@@ -71,8 +83,12 @@ updates install cleanly over an older build.
     screen)
   - `ask_user` — pauses the agent and renders an interactive **Question Box**
     with option pills and a custom answer field
-  - `search_news` — pulls latest headlines from Google News RSS + Hacker News
-    with sources, dates, and links
+  - `search_news` — curated latest-news briefing: pulls candidates from Google
+    News RSS + Hacker News, ranks them for **query relevance, source authority
+    and freshness**, removes near-duplicates, caps 2 stories per source, filters
+    clickbait, and returns only the top 6 (max 10) stories with sources, dates,
+    and links instead of dumping hundreds of headlines. The agent prompt tells
+    it to summarize only the best 3–6 stories.
   - `web_search` and `fetch_url` — DuckDuckGo search and readable page
     extraction for docs/articles
 - Tool calls render as animated glass cards with running spinner → check/error
@@ -87,7 +103,7 @@ updates install cleanly over an older build.
 
 ### Over-the-air updates (Vercel) — single-tap install
 - **Server:** https://folio-dev-notes.vercel.app/api/update
-- **APK URL:** https://folio-dev-notes.vercel.app/folio-2.2.apk
+- **APK URL:** https://folio-dev-notes.vercel.app/folio-2.3.apk
 - The Updates screen checks the endpoint, compares `versionCode` with the
   installed build, downloads the signed APK with progress, verifies SHA-256,
   and **automatically opens Android's package installer** as soon as the
@@ -101,12 +117,12 @@ updates install cleanly over an older build.
 ```json
 {
   "app": "folio-android",
-  "versionCode": 4,
-  "versionName": "2.2",
+  "versionCode": 5,
+  "versionName": "2.3",
   "minSdk": 24,
-  "apkUrl": "https://folio-dev-notes.vercel.app/folio-2.2.apk",
-  "sha256": "103617bf1b5719c687b43b00cb05f518fa15d84f97a705b3fc4cb76fdeb46c27",
-  "size": 152379,
+  "apkUrl": "https://folio-dev-notes.vercel.app/folio-2.3.apk",
+  "sha256": "bb6796149b12bf065ad6887df548f1cb9d4c66f8d2322758311968f1154d7a9e",
+  "size": 164802,
   "notes": "What changed in this build"
 }
 ```
@@ -133,7 +149,7 @@ ANDROID_HOME=$HOME/Android/Sdk bin/build
 ```
 
 The script uses `aapt2`, `javac`, `d8`, `zipalign`, and `apksigner` directly —
-no Gradle, AndroidX, or third-party libraries. The APK is about 149 KB.
+no Gradle, AndroidX, or third-party libraries. The APK is about 161 KB.
 
 ## How it works
 

@@ -21,10 +21,19 @@ import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -108,11 +117,11 @@ public final class AgentTools {
             JSONObject newsSchema = schema(
                     new String[]{"query", "limit"},
                     new JSONObject[]{
-                            strProp("query", "What news to search for, e.g. 'AI models', 'Linux kernel', 'Nvidia earnings'"),
-                            intProp("limit", "How many stories to return (default 8, max 20)")},
+                            strProp("query", "Focused news query, e.g. 'AI model releases', 'Linux kernel', 'Nvidia earnings'"),
+                            intProp("limit", "How many curated top stories to return (default 6, max 10)")},
                     new String[]{"query"});
             defs.add(new AgentData.ToolDef("search_news",
-                    "Search the latest news across the web using Google News RSS and Hacker News, returning fresh headlines, sources, dates, and links. Use whenever the user asks about current events, recent releases, or latest news.",
+                    "Search the latest news and return a SHORT CURATED list (default 6, max 10) of the most relevant, authoritative, and recent stories. Sources are ranked (Reuters, AP, BBC, Bloomberg, NYT, Nature, Ars Technica, The Verge, HN and others), duplicates are removed, and low-quality clickbait is filtered out. Use one focused query when the user asks about current events, releases, or latest news; then summarize only the best few stories.",
                     newsSchema));
 
             JSONObject searchSchema = schema(
@@ -340,15 +349,40 @@ public final class AgentTools {
         return outcome;
     }
 
+    private static final Map<String, Integer> SOURCE_QUALITY = new HashMap<>();
+    static {
+        String[] top = {"reuters", "associated press", "ap", "afp", "bloomberg", "financial times", "ft"};
+        for (String name : top) SOURCE_QUALITY.put(name, 26);
+        String[] great = {"bbc", "bbc news", "the new york times", "new york times", "nyt", "the wall street journal",
+                "wall street journal", "wsj", "the guardian", "guardian", "nature", "science", "the washington post",
+                "washington post", "npr", "al jazeera", "cnbc", "axios", "politico", "the economist", "economist"};
+        for (String name : great) SOURCE_QUALITY.put(name, 22);
+        String[] tech = {"ars technica", "the verge", "techcrunch", "wired", "mit technology review", "the information",
+                "github blog", "hacker news", "the register", "engadget", "zdnet", "venturebeat", "platformer",
+                "openai", "anthropic", "google deepmind", "deepmind", "meta ai", "microsoft", "apple newsroom"};
+        for (String name : tech) SOURCE_QUALITY.put(name, 18);
+        String[] good = {"cnn", "the bbc", "sky news", "cbs news", "nbc news", "abc news", "usa today", "time",
+                "forbes", "fortune", "business insider", "the atlantic", "new scientist", "scientific american",
+                "ieee spectrum", "techmeme", "9to5mac", "9to5google", "android authority", "phoronix", "lwn",
+                "the hacker news", "krebs on security", "bleepingcomputer", "tom's hardware", "tom's guide"};
+        for (String name : good) SOURCE_QUALITY.put(name, 13);
+    }
+    private static final Set<String> STOP_WORDS = new HashSet<>();
+    static {
+        Collections.addAll(STOP_WORDS, "the", "a", "an", "of", "on", "in", "for", "and", "or", "to", "with", "about",
+                "latest", "news", "today", "now", "new", "top", "best", "most", "good", "what", "is", "are", "how",
+                "this", "that", "from", "at", "by", "as", "it", "its", "be", "will", "has", "have", "more");
+    }
+
     private static Outcome searchNews(JSONObject args) throws Exception {
         String query = args.optString("query", "").trim();
         if (query.isEmpty()) query = "top stories";
-        int limit = Math.max(1, Math.min(20, args.optInt("limit", 8)));
-        JSONArray results = new JSONArray();
-        Set<String> seen = new LinkedHashSet<>();
+        // A short curated briefing beats a dump of hundreds of links.
+        int limit = Math.max(1, Math.min(10, args.optInt("limit", 6)));
+        List<JSONObject> candidates = new ArrayList<>();
         String errors = "";
 
-        // Google News RSS (latest headlines across thousands of sources).
+        // Google News RSS (broad coverage across thousands of outlets).
         try {
             String q = query.toLowerCase(Locale.US).contains("when:") ? query : query + " when:7d";
             String url = "https://news.google.com/rss/search?q=" + URLEncoder.encode(q, "UTF-8")
@@ -356,14 +390,8 @@ public final class AgentTools {
             HttpResult rss = httpGet(url, "application/rss+xml,*/*");
             if (rss.error == null && rss.code >= 200 && rss.code < 300) {
                 List<JSONObject> items = parseNewsRss(rss.body);
-                for (JSONObject item : items) {
-                    if (results.length() >= limit) break;
-                    String title = item.optString("title", "");
-                    String key = title.toLowerCase(Locale.US);
-                    if (title.isEmpty() || seen.contains(key)) continue;
-                    seen.add(key);
-                    results.put(item);
-                }
+                int take = Math.min(items.size(), 40);
+                for (int i = 0; i < take; i++) candidates.add(items.get(i));
             } else {
                 errors = rss.error != null ? rss.error : ("Google News HTTP " + rss.code);
             }
@@ -371,52 +399,199 @@ public final class AgentTools {
             errors = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
         }
 
-        // Hacker News latest stories for developer-focused freshness.
-        if (results.length() < limit + 4) {
-            try {
-                String hnUrl = "https://hn.algolia.com/api/v1/search_by_date?query="
-                        + URLEncoder.encode(query, "UTF-8") + "&tags=story&hitsPerPage=" + Math.max(3, Math.min(10, limit));
-                HttpResult hn = httpGet(hnUrl, "application/json");
-                if (hn.error == null && hn.code >= 200 && hn.code < 300) {
-                    JSONArray hits = new JSONObject(hn.body).optJSONArray("hits");
-                    if (hits != null) {
-                        for (int i = 0; i < hits.length() && results.length() < limit; i++) {
-                            JSONObject hit = hits.optJSONObject(i);
-                            if (hit == null) continue;
-                            String title = hit.optString("title", "");
-                            String key = title.toLowerCase(Locale.US);
-                            if (title.isEmpty() || seen.contains(key)) continue;
-                            seen.add(key);
-                            JSONObject item = new JSONObject();
-                            item.put("title", title);
-                            item.put("source", "Hacker News");
-                            String link = hit.optString("url", "");
-                            if (link.isEmpty()) link = "https://news.ycombinator.com/item?id=" + hit.optString("objectID", "");
-                            item.put("link", link);
-                            item.put("published", hit.optString("created_at", ""));
-                            item.put("summary", hit.optInt("points", 0) + " points · " + hit.optInt("num_comments", 0) + " comments");
-                            results.put(item);
-                        }
+        // Hacker News latest stories — valuable signal for developer/tech topics.
+        try {
+            String hnUrl = "https://hn.algolia.com/api/v1/search_by_date?query="
+                    + URLEncoder.encode(query, "UTF-8") + "&tags=story&hitsPerPage=10";
+            HttpResult hn = httpGet(hnUrl, "application/json");
+            if (hn.error == null && hn.code >= 200 && hn.code < 300) {
+                JSONArray hits = new JSONObject(hn.body).optJSONArray("hits");
+                if (hits != null) {
+                    for (int i = 0; i < hits.length(); i++) {
+                        JSONObject hit = hits.optJSONObject(i);
+                        if (hit == null) continue;
+                        String title = hit.optString("title", "");
+                        if (title.isEmpty()) continue;
+                        JSONObject item = new JSONObject();
+                        item.put("title", title);
+                        item.put("source", "Hacker News");
+                        String link = hit.optString("url", "");
+                        if (link.isEmpty()) link = "https://news.ycombinator.com/item?id=" + hit.optString("objectID", "");
+                        item.put("link", link);
+                        item.put("published", hit.optString("created_at", ""));
+                        item.put("summary", hit.optInt("points", 0) + " points · "
+                                + hit.optInt("num_comments", 0) + " comments");
+                        item.put("_points", hit.optInt("points", 0));
+                        candidates.add(item);
                     }
                 }
-            } catch (Exception ignored) {}
-        }
+            }
+        } catch (Exception ignored) {}
 
-        Outcome outcome = new Outcome();
-        if (results.length() == 0) {
+        if (candidates.isEmpty()) {
+            Outcome outcome = new Outcome();
             outcome.ok = false;
             outcome.output = errorJson(errors.isEmpty() ? "No recent news found for that query" : errors);
             outcome.summary = "No news found";
             return outcome;
         }
+
+        // Rank for relevance + recency + source authority, then dedupe and diversify.
+        List<String> queryTokens = tokens(query);
+        final Map<JSONObject, Double> scores = new HashMap<>();
+        for (JSONObject item : candidates) scores.put(item, scoreNews(item, queryTokens));
+        Collections.sort(candidates, new Comparator<JSONObject>() {
+            @Override public int compare(JSONObject a, JSONObject b) {
+                return Double.compare(scores.get(b), scores.get(a));
+            }
+        });
+
+        JSONArray results = new JSONArray();
+        List<String> chosenTitles = new ArrayList<>();
+        Map<String, Integer> sourceCounts = new HashMap<>();
+        for (JSONObject item : candidates) {
+            if (results.length() >= limit) break;
+            String title = item.optString("title", "");
+            if (title.isEmpty()) continue;
+            String source = item.optString("source", "");
+            Integer count = sourceCounts.get(source.toLowerCase(Locale.US));
+            // Allow at most 2 stories per source for a varied briefing.
+            if (count != null && count >= 2) continue;
+            if (isNearDuplicate(title, chosenTitles)) continue;
+            // Drop obvious clickbait unless nothing better exists.
+            String lowerTitle = title.toLowerCase(Locale.US);
+            if (results.length() >= Math.min(2, limit) && isClickbait(lowerTitle)) continue;
+            JSONObject clean = new JSONObject();
+            clean.put("title", title);
+            clean.put("source", source);
+            clean.put("published", item.optString("published", ""));
+            clean.put("link", item.optString("link", ""));
+            String summary = item.optString("summary", "");
+            if (!summary.isEmpty()) clean.put("summary", summary);
+            results.put(clean);
+            chosenTitles.add(title);
+            sourceCounts.put(source.toLowerCase(Locale.US), count == null ? 1 : count + 1);
+        }
+
+        Outcome outcome = new Outcome();
+        if (results.length() == 0) {
+            outcome.ok = false;
+            outcome.output = errorJson("No relevant recent news found for that query");
+            outcome.summary = "No news found";
+            return outcome;
+        }
         outcome.ok = true;
-        outcome.summary = results.length() + (results.length() == 1 ? " latest story" : " latest stories");
+        int n = results.length();
+        outcome.summary = n + (n == 1 ? " top story curated" : " top stories curated for relevance & freshness");
         JSONObject out = new JSONObject();
         out.put("ok", true);
         out.put("query", query);
+        out.put("curated", true);
+        out.put("count", n);
         out.put("results", results);
         outcome.output = out.toString();
         return outcome;
+    }
+
+    private static double scoreNews(JSONObject item, List<String> queryTokens) {
+        double score = 0;
+        String source = item.optString("source", "").toLowerCase(Locale.US);
+        Integer quality = SOURCE_QUALITY.get(source);
+        if (quality == null) {
+            for (Map.Entry<String, Integer> entry : SOURCE_QUALITY.entrySet()) {
+                if (source.contains(entry.getKey())) { quality = entry.getValue(); break; }
+            }
+        }
+        score += quality == null ? 4 : quality;
+
+        String title = item.optString("title", "").toLowerCase(Locale.US);
+        String summary = item.optString("summary", "").toLowerCase(Locale.US);
+        String haystack = title + " " + summary;
+        int matched = 0;
+        if (!queryTokens.isEmpty()) {
+            for (String token : queryTokens) {
+                if (token.length() < 2) continue;
+                if (title.contains(token)) { score += 8; matched++; }
+                else if (haystack.contains(token)) { score += 3; matched++; }
+            }
+            double coverage = (double) matched / queryTokens.size();
+            score += coverage * 18;
+            if (matched == 0) score -= 12;
+        }
+
+        double ageHours = ageHours(item.optString("published", ""));
+        if (ageHours >= 0) {
+            if (ageHours <= 12) score += 18;
+            else if (ageHours <= 36) score += 13;
+            else if (ageHours <= 72) score += 8;
+            else if (ageHours <= 168) score += 3;
+            else score -= 8;
+        } else {
+            score -= 2;
+        }
+        if ("Hacker News".equals(item.optString("source", ""))) {
+            int points = item.optInt("_points", 0);
+            score += Math.min(10, Math.sqrt(Math.max(0, points)) * 1.3);
+        }
+        if (title.startsWith("opinion") || title.contains("opinion:") || title.contains("| opinion")) score -= 6;
+        if (title.contains("live:") || title.contains("live updates") || title.contains("live blog")) score -= 4;
+        if (isClickbait(title)) score -= 12;
+        return score;
+    }
+
+    private static boolean isClickbait(String title) {
+        return title.contains("you won't believe") || title.contains("you wont believe")
+                || title.contains("shocking") || title.contains("goes viral")
+                || title.contains("viral video") || title.contains("top 10") || title.contains("top 5")
+                || title.contains("must see") || title.contains("this one trick");
+    }
+
+    private static List<String> tokens(String text) {
+        List<String> result = new ArrayList<>();
+        if (text == null) return result;
+        Matcher matcher = Pattern.compile("[a-z0-9]{2,}").matcher(text.toLowerCase(Locale.US));
+        while (matcher.find()) {
+            String token = matcher.group();
+            if (!STOP_WORDS.contains(token)) result.add(token);
+        }
+        return result;
+    }
+
+    private static boolean isNearDuplicate(String title, List<String> chosen) {
+        List<String> titleTokens = tokens(title);
+        if (titleTokens.isEmpty()) return false;
+        for (String other : chosen) {
+            List<String> otherTokens = tokens(other);
+            if (otherTokens.isEmpty()) continue;
+            Set<String> a = new HashSet<>(titleTokens);
+            Set<String> b = new HashSet<>(otherTokens);
+            int intersection = 0;
+            for (String t : a) if (b.contains(t)) intersection++;
+            int union = a.size() + b.size() - intersection;
+            if (union > 0 && (intersection / (double) union) >= 0.55) return true;
+        }
+        return false;
+    }
+
+    private static double ageHours(String dateText) {
+        if (dateText == null || dateText.trim().isEmpty()) return -1;
+        String text = dateText.trim();
+        String[] patterns = {
+                "EEE, dd MMM yyyy HH:mm:ss zzz",
+                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+                "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+                "yyyy-MM-dd'T'HH:mm:ssXXX"
+        };
+        for (String pattern : patterns) {
+            try {
+                SimpleDateFormat format = new SimpleDateFormat(pattern, Locale.US);
+                if (pattern.contains("'Z'")) format.setTimeZone(TimeZone.getTimeZone("UTC"));
+                Date date = format.parse(text);
+                if (date != null) return (System.currentTimeMillis() - date.getTime()) / 3600000.0;
+            } catch (Exception ignored) {}
+        }
+        return -1;
     }
 
     private static List<JSONObject> parseNewsRss(String xml) {

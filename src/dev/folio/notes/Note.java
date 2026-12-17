@@ -13,6 +13,7 @@ public class Note {
     public long updatedAt = 0;
     public boolean pinned = false;
     public String tint = "accent";
+    public String kind = "text";
 
     public static Note createNew() {
         Note note = new Note();
@@ -31,6 +32,7 @@ public class Note {
         copy.updatedAt = updatedAt;
         copy.pinned = pinned;
         copy.tint = tint;
+        copy.kind = kind;
         return copy;
     }
 
@@ -43,6 +45,7 @@ public class Note {
         object.put("updatedAt", updatedAt);
         object.put("pinned", pinned);
         object.put("tint", tint);
+        object.put("kind", kind == null ? "text" : kind);
         return object;
     }
 
@@ -57,6 +60,9 @@ public class Note {
         String tint = object.optString("tint", "accent");
         if (!isValidTint(tint)) tint = "accent";
         note.tint = tint;
+        String kind = object.optString("kind", "text");
+        if (!"code".equals(kind) && !"checklist".equals(kind)) kind = "text";
+        note.kind = kind;
         return note;
     }
 

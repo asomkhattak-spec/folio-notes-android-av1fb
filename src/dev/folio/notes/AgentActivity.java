@@ -738,7 +738,7 @@ public class AgentActivity extends Activity {
                 .append("Today is ").append(new java.text.SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.US)
                         .format(new java.util.Date())).append(". ")
                 .append("You have real tools and should use them whenever they help:\n")
-                .append("- Use search_news for any question about current events, latest news, recent releases or trends; never claim to have searched without calling the tool.\n")
+                .append("- Use search_news once with a focused query for any question about current events, latest news, recent releases or trends. It already returns a short CURATED top list (max 10, ranked for relevance, source authority and freshness) — never claim to have searched without calling the tool, and summarize only the best 3-6 stories with links instead of dumping every result.\n")
                 .append("- Use web_search and fetch_url to find pages, documentation and articles, then read them before answering.\n")
                 .append("- Use create_website when asked to make a site or web page; produce a polished, responsive, self-contained HTML page with strong visual design and optional CSS/JS. The user will get a live preview button.\n")
                 .append("- Use write_file/read_file/list_files for code, scripts, configs, and project files in the workspace.\n")
@@ -1105,7 +1105,7 @@ public class AgentActivity extends Activity {
             if ("search_news".equals(name)) {
                 JSONArray results = obj.optJSONArray("results");
                 int count = results == null ? 0 : results.length();
-                return count + (count == 1 ? " latest story found" : " latest stories found");
+                return count + (count == 1 ? " top story curated" : " top stories curated");
             }
             if ("web_search".equals(name)) {
                 JSONArray results = obj.optJSONArray("results");

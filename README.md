@@ -9,21 +9,21 @@ browser and save pages as notes, and update the APK over the air from Vercel.
 
 ## APK
 
-- `dist/folio-2.4.apk` — signed release APK (also copied to `dist/folio.apk`)
+- `dist/folio-2.5.apk` — signed release APK (also copied to `dist/folio.apk`)
 - `applicationId`: `dev.folio.notes`
-- Version: **2.4** (`versionCode 6`)
+- Version: **2.5** (`versionCode 7`)
 - `minSdk`: 24 (Android 7.0), `targetSdk`: 34
 - Permissions: `INTERNET`, `REQUEST_INSTALL_PACKAGES` (only used for OTA updates)
 - Signing key: `folio-release.keystore` (password `folio123`, alias `folio`)
-- SHA-256: see `sha256sum dist/folio-2.4.apk`
+- SHA-256: see `sha256sum dist/folio-2.5.apk`
 
 Install on a connected device:
 
 ```sh
-adb install -r dist/folio-2.4.apk
+adb install -r dist/folio-2.5.apk
 ```
 
-Or copy `dist/folio-2.4.apk` to the phone and open it (allow installing from
+Or copy `dist/folio-2.5.apk` to the phone and open it (allow installing from
 unknown sources). The same signing key is used for every release, so OTA
 updates install cleanly over an older build.
 
@@ -59,6 +59,13 @@ updates install cleanly over an older build.
     more sheet.
 - **Editor footer stats** — compact words · characters · reading time plus the
   kind pill.
+- **UI polish pass (2.5)** — gradient "Folio" wordmark with today's date beside
+  it, accent-tinted glass cards with diagonal sheen, colored tint scanner bars
+  and accent borders on pinned notes, focus glow around search, view/sort
+  status readout (`GRID · EDITED`), a floating glass strip behind the editor
+  tint palette + Agent pill, gradient accent buttons with ripple, focus-lit
+  glass inputs on every native screen, and **Focus / Zen mode** from the editor
+  ⋯ sheet (hides toolbar chrome and expands the writing surface).
 - **30 built-in glass themes** — from Amber Glass and Tokyo Night to
   Cyberpunk, Dracula, Catppuccin Mocha, Gruvbox Glow, Nord Frost, Opal, Magma,
   Sakura Dusk and Royal Gold. Each theme recolors the backdrop gradient, three
@@ -115,7 +122,7 @@ updates install cleanly over an older build.
 
 ### Over-the-air updates (Vercel) — single-tap install
 - **Server:** https://folio-dev-notes.vercel.app/api/update
-- **APK URL:** https://folio-dev-notes.vercel.app/folio-2.4.apk
+- **APK URL:** https://folio-dev-notes.vercel.app/folio-2.5.apk
 - The Updates screen checks the endpoint, compares `versionCode` with the
   installed build, downloads the signed APK with progress, verifies SHA-256,
   and **automatically opens Android's package installer** as soon as the
@@ -129,11 +136,11 @@ updates install cleanly over an older build.
 ```json
 {
   "app": "folio-android",
-  "versionCode": 6,
-  "versionName": "2.4",
+  "versionCode": 7,
+  "versionName": "2.5",
   "minSdk": 24,
-  "apkUrl": "https://folio-dev-notes.vercel.app/folio-2.4.apk",
-  "sha256": "d336d0136f19ec62fa92dc9340138a0fdc97c9abacd8adeb5993a2d0941f008d",
+  "apkUrl": "https://folio-dev-notes.vercel.app/folio-2.5.apk",
+  "sha256": "a1a24a7906d4e773dc1a6740530374f408c95987b921bb9b978e37e7424db621",
   "size": 177090,
   "notes": "What changed in this build"
 }

@@ -128,9 +128,17 @@ public final class Glass {
                 withAlpha(0xFFFFFFFF, 0.10f), 1f);
     }
 
+    public static GradientDrawable accentFill(Context context, float radiusDp) {
+        GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{
+                blend(ACCENT, 0xFFFFFFFF, 0.22f), blend(ACCENT, 0xFF000000, 0.10f)});
+        drawable.setShape(GradientDrawable.RECTANGLE);
+        drawable.setCornerRadius(dp(context, radiusDp));
+        return drawable;
+    }
+
     public static Drawable pillBackground(Context context, boolean accent) {
         if (accent) {
-            return ripple(glass(context, 24f, ACCENT, 0, 0), withAlpha(ACCENT, 0.35f));
+            return ripple(accentFill(context, 24f), withAlpha(0xFFFFFFFF, 0.35f));
         }
         return ripple(glass(context, 24f, withAlpha(0xFFFFFFFF, 0.075f),
                 withAlpha(0xFFFFFFFF, 0.12f), 1f), withAlpha(0xFFFFFFFF, 0.16f));
@@ -161,7 +169,7 @@ public final class Glass {
         button.setGravity(Gravity.CENTER);
         button.setPadding(dpi(context, 10f), dpi(context, 8f), dpi(context, 10f), dpi(context, 8f));
         button.setBackground(accent
-                ? ripple(glass(context, 14f, ACCENT, 0, 0), withAlpha(ACCENT, 0.35f))
+                ? ripple(accentFill(context, 14f), withAlpha(0xFFFFFFFF, 0.35f))
                 : ripple(glass(context, 14f, withAlpha(0xFFFFFFFF, 0.07f),
                         withAlpha(0xFFFFFFFF, 0.12f), 1f), withAlpha(0xFFFFFFFF, 0.16f)));
         button.setClickable(true);
@@ -180,8 +188,17 @@ public final class Glass {
 
     public static EditText input(Context context, String hint, boolean singleLine) {
         EditText edit = new EditText(context);
-        edit.setBackground(glass(context, 14f, withAlpha(0xFFFFFFFF, 0.06f),
-                withAlpha(0xFFFFFFFF, 0.12f), 1f));
+        final Context appContext = context;
+        final Drawable idle = glass(context, 14f, withAlpha(0xFFFFFFFF, 0.06f),
+                withAlpha(0xFFFFFFFF, 0.12f), 1f);
+        final Drawable focused = glass(context, 14f, withAlpha(0xFFFFFFFF, 0.075f),
+                withAlpha(ACCENT, 0.72f), 1.4f);
+        edit.setBackground(idle);
+        edit.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean hasFocus) {
+                v.setBackground(hasFocus ? focused : idle);
+            }
+        });
         edit.setPadding(dpi(context, 14f), dpi(context, 12f), dpi(context, 14f), dpi(context, 12f));
         edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         edit.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));

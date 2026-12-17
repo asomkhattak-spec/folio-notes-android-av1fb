@@ -217,6 +217,10 @@ public class FolioView extends ViewGroup {
     private Shader composeShader = null;
     private Shader cardGlossShader = null;
     private float cardGlossWidth = -1f;
+    private Shader cardFillShader = null;
+    private float cardFillWidth = -1f;
+    private String cardFillTheme = null;
+    private boolean zenMode = false;
     private Shader dockShader = null;
     private float dockShaderWidth = -1f;
     private final Map<String, Shader> tintGlowShaders = new HashMap<>();
@@ -475,7 +479,7 @@ public class FolioView extends ViewGroup {
         float bodyTop = titleRect.bottom + dp(6);
         footerBaseline = h - dp(18);
         kindRect.set(dp(22), footerBaseline - dp(15), dp(22) + dp(88), footerBaseline + dp(13));
-        float bodyBottom = Math.max(bodyTop + dp(36), h - dp(44));
+        float bodyBottom = zenMode ? h - dp(20) : Math.max(bodyTop + dp(36), h - dp(44));
         bodyRect.set(dp(22), bodyTop, w - dp(22), bodyBottom);
 
         layoutList();
@@ -721,6 +725,9 @@ public class FolioView extends ViewGroup {
         bgLinear = null;
         cardGlossShader = null;
         cardGlossWidth = -1f;
+        cardFillShader = null;
+        cardFillWidth = -1f;
+        cardFillTheme = null;
         dockShader = null;
         dockShaderWidth = -1f;
         layoutList();
@@ -1025,6 +1032,8 @@ public class FolioView extends ViewGroup {
         actions.add(new ActionSheet.Action(106, "MD", "Preview Markdown", "See headings, code, lists and links rendered", false, true));
         actions.add(new ActionSheet.Action(107, "↗", "Share note", "Send via messaging, email or other apps", false, true));
         actions.add(new ActionSheet.Action(108, "⧉", "Copy Markdown", "Copy the note body to the clipboard", false, true));
+        actions.add(new ActionSheet.Action(109, "◎", zenMode ? "Exit focus mode" : "Focus mode",
+                "Hide tools and leave only your writing", zenMode, true));
         ActionSheet.show(activity, "Note actions", noteTitleOrUntitled(note), actions,
                 new ActionSheet.Callback() {
                     @Override public void onAction(int id) {
@@ -1042,6 +1051,12 @@ public class FolioView extends ViewGroup {
                                 Toast.makeText(activity, "Markdown copied", Toast.LENGTH_SHORT).show();
                                 break;
                             }
+                            case 109:
+                                zenMode = !zenMode;
+                                requestLayout();
+                                invalidate();
+                                Toast.makeText(activity, zenMode ? "Focus mode on" : "Focus mode off", Toast.LENGTH_SHORT).show();
+                                break;
                         }
                     }
                 });
@@ -1371,6 +1386,9 @@ public class FolioView extends ViewGroup {
         composeShader = null;
         cardGlossShader = null;
         cardGlossWidth = -1f;
+        cardFillShader = null;
+        cardFillWidth = -1f;
+        cardFillTheme = null;
         dockShader = null;
         dockShaderWidth = -1f;
         tintGlowShaders.clear();
@@ -1788,9 +1806,18 @@ public class FolioView extends ViewGroup {
     }
 
     private void drawHeader(Canvas c) {
-        configText(34f, bold, TEXT_PRIMARY, -0.02f);
         float cy = headerTop + headerH / 2f;
+        configText(34f, bold, TEXT_PRIMARY, -0.02f);
+        float titleW = textPaint.measureText("Folio");
+        textPaint.setShader(new LinearGradient(dp(22), 0, dp(22) + titleW, 0,
+                new int[]{TEXT_PRIMARY, Glass.blend(TEXT_PRIMARY, ACCENT, 0.58f)},
+                null, Shader.TileMode.CLAMP));
         drawTextCenteredY(c, "Folio", dp(22), cy);
+        textPaint.setShader(null);
+        String dateText = new SimpleDateFormat("EEE · MMM d", Locale.getDefault())
+                .format(new Date()).toUpperCase(Locale.getDefault());
+        configText(10f, mediumType, withAlpha(0xFFFFFFFF, 0.42f), 0.09f);
+        drawTextCenteredY(c, dateText, dp(22) + titleW + dp(12), cy + dp(7));
 
         // More button (view, sort, library, backup).
         float mcx = moreRect.centerX();
@@ -1853,6 +1880,13 @@ public class FolioView extends ViewGroup {
 
     private void drawSearchBox(Canvas c) {
         float r = dp(14);
+        if (searchFocused) {
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeWidth(dp(4));
+            stroke.setColor(withAlpha(ACCENT, 0.14f));
+            c.drawRoundRect(searchRect.left - dp(2), searchRect.top - dp(2),
+                    searchRect.right + dp(2), searchRect.bottom + dp(2), r + dp(3), r + dp(3), stroke);
+        }
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(withAlpha(0xFFFFFFFF, searchFocused ? 0.075f : 0.055f));
         c.drawRoundRect(searchRect, r, r, paint);
@@ -1892,6 +1926,11 @@ public class FolioView extends ViewGroup {
         label = label.toUpperCase(Locale.getDefault());
         configText(11f, mediumType, 0xFF7C7C90, 0.09f);
         drawTextCenteredY(c, label, dp(24), searchRect.bottom + dp(22));
+        String sortLabel = "edited".equals(sortMode) ? "EDITED" : ("created".equals(sortMode) ? "CREATED" : "TITLE");
+        String info = (gridMode ? "GRID" : "LIST") + "  ·  " + sortLabel;
+        configText(9.5f, mediumType, withAlpha(0xFFFFFFFF, 0.34f), 0.10f);
+        float infoW = textPaint.measureText(info);
+        drawTextCenteredY(c, info, W - dp(24) - infoW, searchRect.bottom + dp(22));
     }
 
     private void drawCard(Canvas c, CardLayout cl) {
@@ -1913,10 +1952,27 @@ public class FolioView extends ViewGroup {
         }
 
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(withAlpha(0xFF000000, 0.32f));
+        paint.setColor(withAlpha(0xFF000000, 0.34f));
         c.drawRoundRect(x + dp(1), y + dp(5), x + w - dp(1), y + h + dp(5), radius, radius, paint);
-        paint.setColor(withAlpha(0xFFFFFFFF, 0.055f + 0.035f * press));
-        c.drawRoundRect(x, y, x + w, y + h, radius, radius, paint);
+        if (cardFillShader == null || Math.abs(cardFillWidth - w) > 0.5f || !Glass.THEME_ID.equals(cardFillTheme)) {
+            cardFillWidth = w;
+            cardFillTheme = Glass.THEME_ID;
+            cardFillShader = new LinearGradient(0, 0, dp(26), dp(190),
+                    new int[]{
+                            Glass.blend(withAlpha(0xFFFFFFFF, 0.10f), withAlpha(ACCENT, 0.12f), 0.5f),
+                            Glass.blend(withAlpha(0xFFFFFFFF, 0.032f), withAlpha(ACCENT, 0.05f), 0.5f)},
+                    null, Shader.TileMode.CLAMP);
+        }
+        c.save();
+        c.translate(x, y);
+        paint.setShader(cardFillShader);
+        c.drawRoundRect(0, 0, w, h, radius, radius, paint);
+        paint.setShader(null);
+        c.restore();
+        if (press > 0.001f) {
+            paint.setColor(withAlpha(0xFFFFFFFF, 0.045f * press));
+            c.drawRoundRect(x, y, x + w, y + h, radius, radius, paint);
+        }
         // Frosted diagonal sheen clipped inside the glass card.
         c.save();
         path.reset();
@@ -1938,8 +1994,17 @@ public class FolioView extends ViewGroup {
         c.restore();
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(dp(1));
-        stroke.setColor(withAlpha(0xFFFFFFFF, 0.11f + 0.06f * press));
+        int borderColor = cl.note.pinned
+                ? withAlpha(colorForTint(cl.note.tint), 0.30f + 0.12f * press)
+                : withAlpha(0xFFFFFFFF, 0.12f + 0.06f * press);
+        stroke.setColor(borderColor);
         c.drawRoundRect(x, y, x + w, y + h, radius, radius, stroke);
+        // Tint scanner bar on the left edge.
+        float barH = Math.min(h - dp(30), compact ? dp(38) : dp(50));
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(withAlpha(colorForTint(cl.note.tint), 0.88f));
+        c.drawRoundRect(x + dp(1.5f), y + (h - barH) / 2f, x + dp(4.2f), y + (h + barH) / 2f,
+                dp(1.4f), dp(1.4f), paint);
 
         float scale = 1f - 0.03f * press;
         c.scale(scale, scale, x + w / 2f, y + h / 2f);
@@ -2143,6 +2208,17 @@ public class FolioView extends ViewGroup {
         c.drawCircle(ecx + dp(5.5f), ecy, dp(1.7f), paint);
         c.restore();
 
+        if (!zenMode) {
+            tmpRect.set(dp(12), tintCenterY - dp(23), W - dp(12), tintCenterY + dp(23));
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(withAlpha(0xFFFFFFFF, 0.045f));
+            c.drawRoundRect(tmpRect, dp(23), dp(23), paint);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeWidth(dp(1));
+            stroke.setColor(withAlpha(0xFFFFFFFF, 0.085f));
+            c.drawRoundRect(tmpRect, dp(23), dp(23), stroke);
+        }
+        if (!zenMode) {
         drawSavePill(c, note);
 
         int tintColor = colorForTint(note == null ? editorTintKey : note.tint);
@@ -2184,6 +2260,9 @@ public class FolioView extends ViewGroup {
         }
 
         drawAgentPill(c);
+        }
+
+        if (zenMode) return;
 
         // Kind pill (tap cycles Note → Code → Checklist) + stats + edited date.
         String kind = note == null || note.kind == null ? "text" : note.kind;
@@ -2672,6 +2751,7 @@ public class FolioView extends ViewGroup {
                 if (editorOpen) {
                     if (backRect.contains(x, y)) { pressedControl = "back"; setPressed("back", true); return true; }
                     if (editorMoreRect.contains(x, y)) { pressedControl = "more_editor"; setPressed("more_editor", true); return true; }
+                    if (zenMode) return true;
                     if (pinRect.contains(x, y)) { pressedControl = "pin"; setPressed("pin", true); return true; }
                     if (trashRect.contains(x, y)) { pressedControl = "trash"; setPressed("trash", true); return true; }
                     for (int i = 0; i < tintRects.size(); i++) {

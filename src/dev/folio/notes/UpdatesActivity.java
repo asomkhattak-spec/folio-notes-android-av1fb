@@ -43,10 +43,13 @@ public class UpdatesActivity extends Activity {
     private boolean checking = false;
     private boolean downloading = false;
     private boolean downloaded = false;
+    private String themeId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Glass.applyTheme(this);
+        themeId = Glass.THEME_ID;
         Glass.styleWindow(this);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
 
@@ -74,6 +77,17 @@ public class UpdatesActivity extends Activity {
         column.addView(buildHowCard());
 
         checkForUpdates();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        String current = FolioTheme.currentId(this);
+        if (themeId != null && !themeId.equals(current)) {
+            Glass.applyTheme(this);
+            themeId = Glass.THEME_ID;
+            recreate();
+        }
     }
 
     private View buildTopBar() {

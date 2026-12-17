@@ -59,8 +59,8 @@ import java.util.Set;
  * editing, selection, and the system keyboard behave like a real Android app.
  */
 public class FolioView extends ViewGroup {
-    private static final int ACCENT = 0xFFFFD60A;
-    private static final int ACCENT_FG = 0xFF17171E;
+    private static int ACCENT = 0xFFFFD60A;
+    private static int ACCENT_FG = 0xFF17171E;
     private static final int TEXT_PRIMARY = 0xFFF8F8FC;
     private static final int TEXT_BODY = 0xFFD6D6E3;
     private static final int TEXT_MUTED = 0xFF8F8FA3;
@@ -114,6 +114,7 @@ public class FolioView extends ViewGroup {
     private final RectF dockVaultRect = new RectF();
     private final RectF dockAgentRect = new RectF();
     private final RectF dockWebRect = new RectF();
+    private final RectF dockThemesRect = new RectF();
     private final RectF dockUpdateRect = new RectF();
     private final RectF agentPillRect = new RectF();
     private final List<RectF> tintRects = new ArrayList<>();
@@ -212,6 +213,9 @@ public class FolioView extends ViewGroup {
         this.dm = context.getResources().getDisplayMetrics();
         this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         this.scroller = new OverScroller(context);
+        Glass.applyTheme(context);
+        ACCENT = Glass.ACCENT;
+        ACCENT_FG = Glass.ACCENT_FG;
         setWillNotDraw(false);
         setClickable(true);
         setFocusable(true);
@@ -379,15 +383,16 @@ public class FolioView extends ViewGroup {
         float countBaseline = searchRect.bottom + dp(24);
         listTop = countBaseline + dp(10);
         float dockH = dp(64);
-        float dockW = Math.min(w - dp(32), dp(360));
+        float dockW = Math.min(w - dp(24), dp(384));
         float dockLeft = (w - dockW) / 2f;
         float dockTop = h - dp(14) - dockH;
         dockRect.set(dockLeft, dockTop, dockLeft + dockW, dockTop + dockH);
-        float dockItemW = dockW / 4f;
+        float dockItemW = dockW / 5f;
         dockVaultRect.set(dockLeft, dockTop, dockLeft + dockItemW, dockTop + dockH);
         dockAgentRect.set(dockLeft + dockItemW, dockTop, dockLeft + dockItemW * 2f, dockTop + dockH);
         dockWebRect.set(dockLeft + dockItemW * 2f, dockTop, dockLeft + dockItemW * 3f, dockTop + dockH);
-        dockUpdateRect.set(dockLeft + dockItemW * 3f, dockTop, dockLeft + dockW, dockTop + dockH);
+        dockThemesRect.set(dockLeft + dockItemW * 3f, dockTop, dockLeft + dockItemW * 4f, dockTop + dockH);
+        dockUpdateRect.set(dockLeft + dockItemW * 4f, dockTop, dockLeft + dockW, dockTop + dockH);
         listBottom = dockTop - dp(8);
 
         topBarTop = dp(12);
@@ -878,6 +883,28 @@ public class FolioView extends ViewGroup {
         invalidate();
     }
 
+    /** Re-reads the selected palette and rebuilds every cached shader. */
+    public void refreshTheme() {
+        Glass.applyTheme(getContext());
+        ACCENT = Glass.ACCENT;
+        ACCENT_FG = Glass.ACCENT_FG;
+        bgLinear = null;
+        glowAccentShader = null;
+        glowPurpleShader = null;
+        glowBlueShader = null;
+        composeShader = null;
+        cardGlossShader = null;
+        cardGlossWidth = -1f;
+        dockShader = null;
+        dockShaderWidth = -1f;
+        tintGlowShaders.clear();
+        int highlight = withAlpha(ACCENT, 0.38f);
+        searchEdit.setHighlightColor(highlight);
+        titleEdit.setHighlightColor(highlight);
+        bodyEdit.setHighlightColor(highlight);
+        invalidate();
+    }
+
     private void openScreen(Class<?> screen) {
         hideKeyboard();
         if (searchEdit.hasFocus()) searchEdit.clearFocus();
@@ -1087,15 +1114,16 @@ public class FolioView extends ViewGroup {
     private void initBackgroundShaders() {
         if (bgLinear == null) {
             bgLinear = new LinearGradient(0, 0, 0, H,
-                    new int[]{0xFF151522, 0xFF0D0D16, 0xFF07070C},
+                    new int[]{Glass.BG_TOP, Glass.BG_MID, Glass.BG_BOTTOM},
                     new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
         }
-        if (glowAccentShader == null) glowAccentShader = makeGlowShader(ACCENT, dp(430));
-        if (glowPurpleShader == null) glowPurpleShader = makeGlowShader(0xFFBF5AF2, dp(430));
-        if (glowBlueShader == null) glowBlueShader = makeGlowShader(0xFF0A84FF, dp(430));
+        if (glowAccentShader == null) glowAccentShader = makeGlowShader(Glass.GLOW1, dp(430));
+        if (glowPurpleShader == null) glowPurpleShader = makeGlowShader(Glass.GLOW2, dp(430));
+        if (glowBlueShader == null) glowBlueShader = makeGlowShader(Glass.GLOW3, dp(430));
         if (composeShader == null) {
             composeShader = new LinearGradient(0, 0, dp(44), dp(44),
-                    new int[]{0xFFFFE866, 0xFFFFC400}, null, Shader.TileMode.CLAMP);
+                    new int[]{Glass.blend(ACCENT, 0xFFFFFFFF, 0.16f), Glass.blend(ACCENT, 0xFF000000, 0.08f)},
+                    null, Shader.TileMode.CLAMP);
         }
     }
 
@@ -1239,6 +1267,7 @@ public class FolioView extends ViewGroup {
         drawDockItem(c, dockVaultRect, "vault", "Keys", pressValue("dock_vault"), false, t);
         drawDockItem(c, dockAgentRect, "agent", "Agent", pressValue("dock_agent"), true, t);
         drawDockItem(c, dockWebRect, "web", "Web", pressValue("dock_web"), false, t);
+        drawDockItem(c, dockThemesRect, "themes", "Themes", pressValue("dock_themes"), false, t);
         drawDockItem(c, dockUpdateRect, "update", "Updates", pressValue("dock_update"), false, t);
     }
 
@@ -1261,6 +1290,7 @@ public class FolioView extends ViewGroup {
             float pulse = 0.8f + 0.2f * (float) Math.sin(t * 1.6f);
             drawSparkles(c, cx, iconCy, dp(8.5f), iconColor, pulse);
         } else if ("web".equals(key)) drawGlobeIcon(c, cx, iconCy, sz, iconColor, dp(1.7f));
+        else if ("themes".equals(key)) drawPaletteIcon(c, cx, iconCy, sz, iconColor, dp(1.7f));
         else drawDownloadIcon(c, cx, iconCy, sz, iconColor, dp(1.7f));
         configText(10f, mediumType, accent ? ACCENT : 0xFFA2A2B6, 0.02f);
         drawTextCenteredX(c, label, cx, rect.top + dp(49));
@@ -1999,6 +2029,21 @@ public class FolioView extends ViewGroup {
         c.drawLine(cx - s * 0.36f, cy + s * 0.36f, cx + s * 0.36f, cy + s * 0.36f, stroke);
     }
 
+    private void drawPaletteIcon(Canvas c, float cx, float cy, float size, int color, float strokeW) {
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(strokeW);
+        stroke.setColor(color);
+        float s = size;
+        float r = s * 0.44f;
+        c.drawCircle(cx, cy, r, stroke);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(color);
+        c.drawCircle(cx - s * 0.16f, cy - s * 0.10f, s * 0.07f, paint);
+        c.drawCircle(cx + s * 0.10f, cy - s * 0.16f, s * 0.07f, paint);
+        c.drawCircle(cx + s * 0.16f, cy + s * 0.10f, s * 0.07f, paint);
+        c.drawCircle(cx - s * 0.10f, cy + s * 0.15f, s * 0.07f, paint);
+    }
+
     private void drawSparkles(Canvas c, float cx, float cy, float r, int color, float alpha) {
         fillPaint.setStyle(Paint.Style.FILL);
         fillPaint.setColor(withAlpha(color, alpha));
@@ -2066,6 +2111,7 @@ public class FolioView extends ViewGroup {
                     if (dockVaultRect.contains(x, y)) pressedControl = "dock_vault";
                     else if (dockAgentRect.contains(x, y)) pressedControl = "dock_agent";
                     else if (dockWebRect.contains(x, y)) pressedControl = "dock_web";
+                    else if (dockThemesRect.contains(x, y)) pressedControl = "dock_themes";
                     else if (dockUpdateRect.contains(x, y)) pressedControl = "dock_update";
                     if (pressedControl != null) {
                         setPressed(pressedControl, true);
@@ -2159,6 +2205,8 @@ public class FolioView extends ViewGroup {
                         launchAgent(null);
                     } else if ("dock_web".equals(ctrl) && dockWebRect.contains(x, y)) {
                         openScreen(BrowserActivity.class);
+                    } else if ("dock_themes".equals(ctrl) && dockThemesRect.contains(x, y)) {
+                        openScreen(ThemesActivity.class);
                     } else if ("dock_update".equals(ctrl) && dockUpdateRect.contains(x, y)) {
                         openScreen(UpdatesActivity.class);
                     }

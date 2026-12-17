@@ -9,21 +9,21 @@ browser and save pages as notes, and update the APK over the air from Vercel.
 
 ## APK
 
-- `dist/folio-2.0.apk` — signed release APK (also copied to `dist/folio.apk`)
+- `dist/folio-2.1.apk` — signed release APK (also copied to `dist/folio.apk`)
 - `applicationId`: `dev.folio.notes`
-- Version: **2.0** (`versionCode 2`)
+- Version: **2.1** (`versionCode 3`)
 - `minSdk`: 24 (Android 7.0), `targetSdk`: 34
 - Permissions: `INTERNET`, `REQUEST_INSTALL_PACKAGES` (only used for OTA updates)
 - Signing key: `folio-release.keystore` (password `folio123`, alias `folio`)
-- SHA-256: see `sha256sum dist/folio-2.0.apk`
+- SHA-256: see `sha256sum dist/folio-2.1.apk`
 
 Install on a connected device:
 
 ```sh
-adb install -r dist/folio-2.0.apk
+adb install -r dist/folio-2.1.apk
 ```
 
-Or copy `dist/folio-2.0.apk` to the phone and open it (allow installing from
+Or copy `dist/folio-2.1.apk` to the phone and open it (allow installing from
 unknown sources). The same signing key is used for every release, so OTA
 updates install cleanly over an older build.
 
@@ -35,6 +35,12 @@ updates install cleanly over an older build.
   card entrances, smooth list reordering and slide-in editor transitions.
 - Notes list with search, pinned notes, seven tint colors, previews, dates,
   delete with Undo toast, and a floating glass dock for developer tools.
+- **30 built-in glass themes** — from Amber Glass and Tokyo Night to
+  Cyberpunk, Dracula, Catppuccin Mocha, Gruvbox Glow, Nord Frost, Opal, Magma,
+  Sakura Dusk and Royal Gold. Each theme recolors the backdrop gradient, three
+  ambient glows, accent buttons, glass cards, notes dock, editor glow, vault,
+  agent, browser and updater. Open **Themes** from the glass dock and tap a
+  preview card to apply instantly; selection persists in preferences.
 - Editor has a one-tap **Agent** pill next to the tint palette; your message
   and reply are saved automatically alongside the note.
 
@@ -68,7 +74,7 @@ updates install cleanly over an older build.
 
 ### Over-the-air updates (Vercel)
 - **Server:** https://folio-dev-notes.vercel.app/api/update
-- **APK URL:** https://folio-dev-notes.vercel.app/folio-2.0.apk
+- **APK URL:** https://folio-dev-notes.vercel.app/folio-2.1.apk
 - The Updates screen checks the endpoint, compares `versionCode` with the
   installed build, downloads the signed APK with progress, verifies SHA-256,
   and opens Android's package installer via a private `ContentProvider`
@@ -79,19 +85,20 @@ updates install cleanly over an older build.
 ```json
 {
   "app": "folio-android",
-  "versionCode": 2,
-  "versionName": "2.0",
+  "versionCode": 3,
+  "versionName": "2.1",
   "minSdk": 24,
-  "apkUrl": "https://folio-dev-notes.vercel.app/folio-2.0.apk",
-  "sha256": "b5632d313d7bd7a8be2d6eaa1747859ff37a2f0c7892b32dd2ba26bdddd68a20",
-  "size": 115515,
+  "apkUrl": "https://folio-dev-notes.vercel.app/folio-2.1.apk",
+  "sha256": "e78ed00bec3654d9597427306d6b037a2bff9cdf63d6a40a9c7816aae9905b51",
+  "size": 123707,
   "notes": "What changed in this build"
 }
 ```
 
 To publish a new OTA build: bump `AppInfo.VERSION_CODE`/`VERSION_NAME` and the
-manifest `versionCode`/`versionName`, run `bin/build`, copy the new APK plus a
-fresh `api/update.js` into a deploy directory, and run the Vercel deploy helper
+manifest `versionCode`/`versionName`, update the APK filename in `bin/build`,
+run `bin/build`, copy the new APK plus a fresh `api/update.js` into a deploy
+directory, and run the Vercel deploy helper
 (see `folio-best-practices.md` in `/data/workspace`).
 
 First OTA install on Android 8+ asks you to allow "Install unknown apps" for
@@ -110,7 +117,7 @@ ANDROID_HOME=$HOME/Android/Sdk bin/build
 ```
 
 The script uses `aapt2`, `javac`, `d8`, `zipalign`, and `apksigner` directly —
-no Gradle, AndroidX, or third-party libraries. The APK is about 113 KB.
+no Gradle, AndroidX, or third-party libraries. The APK is about 121 KB.
 
 ## How it works
 
@@ -129,6 +136,10 @@ no Gradle, AndroidX, or third-party libraries. The APK is about 113 KB.
 - `src/dev/folio/notes/UpdatesActivity.java`, `UpdateClient.java`,
   `UpdateProvider.java` — Vercel OTA check, verified download, installer
   hand-off.
+- `src/dev/folio/notes/FolioTheme.java` — 30 glass palette definitions and
+  theme persistence.
+- `src/dev/folio/notes/ThemesActivity.java` — visual theme picker with
+  miniature canvas previews of every palette.
 - `src/dev/folio/notes/Glass.java` — shared glass palette, drawables, and
   drifting Aurora background used by the native tool screens.
 

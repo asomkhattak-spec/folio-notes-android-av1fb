@@ -22,9 +22,19 @@ import android.widget.TextView;
 
 /** Shared glass palette, drawable factories, and ambient background for the tool screens. */
 public final class Glass {
-    public static final int BG = 0xFF0B0B12;
-    public static final int ACCENT = 0xFFFFD60A;
-    public static final int ACCENT_FG = 0xFF17171E;
+    // Palette fields are refreshed by applyTheme() at the start of every screen
+    // so the 30 theme presets flow through all native and canvas UI.
+    public static int BG = 0xFF0B0B12;
+    public static int ACCENT = 0xFFFFD60A;
+    public static int ACCENT_FG = 0xFF17171E;
+    public static int BG_TOP = 0xFF151522;
+    public static int BG_MID = 0xFF0D0D16;
+    public static int BG_BOTTOM = 0xFF07070C;
+    public static int GLOW1 = 0xFFFFD60A;
+    public static int GLOW2 = 0xFFBF5AF2;
+    public static int GLOW3 = 0xFF0A84FF;
+    public static String THEME_ID = FolioTheme.DEFAULT_ID;
+    public static String THEME_NAME = "Amber Glass";
     public static final int TEXT = 0xFFF6F6FB;
     public static final int TEXT_BODY = 0xFFD6D6E3;
     public static final int MUTED = 0xFF8F8FA3;
@@ -33,6 +43,30 @@ public final class Glass {
     public static final int SUCCESS = 0xFF30D158;
 
     private Glass() {}
+
+    public static void applyTheme(Context context) {
+        FolioTheme theme = FolioTheme.current(context);
+        BG = theme.bgMid;
+        ACCENT = theme.accent;
+        ACCENT_FG = theme.accentFg;
+        BG_TOP = theme.bgTop;
+        BG_MID = theme.bgMid;
+        BG_BOTTOM = theme.bgBottom;
+        GLOW1 = theme.glow1;
+        GLOW2 = theme.glow2;
+        GLOW3 = theme.glow3;
+        THEME_ID = theme.id;
+        THEME_NAME = theme.name;
+    }
+
+    public static int blend(int a, int b, float t) {
+        float clamped = Math.max(0f, Math.min(1f, t));
+        int aa = (int) (((a >> 24) & 0xFF) * (1f - clamped) + ((b >> 24) & 0xFF) * clamped);
+        int rr = (int) (((a >> 16) & 0xFF) * (1f - clamped) + ((b >> 16) & 0xFF) * clamped);
+        int gg = (int) (((a >> 8) & 0xFF) * (1f - clamped) + ((b >> 8) & 0xFF) * clamped);
+        int bb = (int) (((a) & 0xFF) * (1f - clamped) + ((b) & 0xFF) * clamped);
+        return (aa << 24) | (rr << 16) | (gg << 8) | bb;
+    }
 
     public static float dp(Context context, float value) {
         return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value,
@@ -88,8 +122,9 @@ public final class Glass {
     }
 
     public static Drawable cardBackground(Context context, float radiusDp) {
-        return gradientGlass(context, radiusDp,
-                withAlpha(0xFFFFFFFF, 0.075f), withAlpha(0xFFFFFFFF, 0.032f),
+        int top = blend(withAlpha(0xFFFFFFFF, 0.085f), withAlpha(ACCENT, 0.13f), 0.18f);
+        int bottom = blend(withAlpha(0xFFFFFFFF, 0.035f), withAlpha(ACCENT, 0.075f), 0.22f);
+        return gradientGlass(context, radiusDp, top, bottom,
                 withAlpha(0xFFFFFFFF, 0.10f), 1f);
     }
 
@@ -167,6 +202,7 @@ public final class Glass {
         private Shader accentShader;
         private Shader purpleShader;
         private Shader blueShader;
+        private String shaderTheme = null;
         private boolean attached = false;
         private boolean visible = true;
 
@@ -189,14 +225,21 @@ public final class Glass {
         }
 
         private void ensureShaders() {
+            if (!Glass.THEME_ID.equals(shaderTheme)) {
+                shaderTheme = Glass.THEME_ID;
+                bgShader = null;
+                accentShader = null;
+                purpleShader = null;
+                blueShader = null;
+            }
             if (bgShader == null) {
                 bgShader = new LinearGradient(0, 0, 0, getHeight(),
-                        new int[]{0xFF151522, 0xFF0D0D16, 0xFF07070C},
+                        new int[]{Glass.BG_TOP, Glass.BG_MID, Glass.BG_BOTTOM},
                         new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
             }
-            if (accentShader == null) accentShader = glow(ACCENT, dp(430));
-            if (purpleShader == null) purpleShader = glow(0xFFBF5AF2, dp(430));
-            if (blueShader == null) blueShader = glow(0xFF0A84FF, dp(430));
+            if (accentShader == null) accentShader = glow(Glass.GLOW1, dp(430));
+            if (purpleShader == null) purpleShader = glow(Glass.GLOW2, dp(430));
+            if (blueShader == null) blueShader = glow(Glass.GLOW3, dp(430));
         }
 
         private void drawGlow(Canvas canvas, Shader shader, float cx, float cy, float radius, float alpha) {

@@ -1,7 +1,6 @@
 package dev.folio.notes;
 
 import android.app.Activity;
-import android.graphics.Color;
 import android.os.Bundle;
 import android.view.WindowManager;
 
@@ -11,8 +10,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Color.parseColor("#0B0B12"));
-        getWindow().setNavigationBarColor(Color.parseColor("#0B0B12"));
+        Glass.applyTheme(this);
+        Glass.styleWindow(this);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         view = new FolioView(this, new NoteStore(getFilesDir(), true));
         setContentView(view);
@@ -27,7 +26,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (view != null) view.refreshFromStore();
+        Glass.applyTheme(this);
+        Glass.styleWindow(this);
+        if (view != null) {
+            view.refreshTheme();
+            view.refreshFromStore();
+        }
     }
 
     @Override

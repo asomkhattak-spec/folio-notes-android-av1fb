@@ -40,10 +40,13 @@ public class BrowserActivity extends Activity {
     private TextView titleText;
     private TextView saveButton;
     private ProgressBar progressBar;
+    private String themeId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Glass.applyTheme(this);
+        themeId = Glass.THEME_ID;
         Glass.styleWindow(this);
 
         FrameLayout root = new FrameLayout(this);
@@ -313,6 +316,17 @@ public class BrowserActivity extends Activity {
         InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(urlEdit.getWindowToken(), 0);
         urlEdit.clearFocus();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        String current = FolioTheme.currentId(this);
+        if (themeId != null && !themeId.equals(current)) {
+            Glass.applyTheme(this);
+            themeId = Glass.THEME_ID;
+            recreate();
+        }
     }
 
     @Override

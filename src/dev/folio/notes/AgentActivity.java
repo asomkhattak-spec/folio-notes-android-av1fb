@@ -40,6 +40,7 @@ public class AgentActivity extends Activity {
     private String noteId;
     private ApiKey selectedKey;
     private boolean sending = false;
+    private String themeId;
 
     private TextView keySelector;
     private TextView contextTitle;
@@ -54,6 +55,8 @@ public class AgentActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Glass.applyTheme(this);
+        themeId = Glass.THEME_ID;
         Glass.styleWindow(this);
         keyStore = new ApiKeyStore(this);
         noteStore = new NoteStore(getFilesDir(), false);
@@ -104,6 +107,13 @@ public class AgentActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        String currentTheme = FolioTheme.currentId(this);
+        if (themeId != null && !themeId.equals(currentTheme)) {
+            Glass.applyTheme(this);
+            themeId = Glass.THEME_ID;
+            recreate();
+            return;
+        }
         keyStore.reload();
         if (selectedKey != null) selectedKey = keyStore.find(selectedKey.id);
         if (selectedKey == null && !keyStore.getKeys().isEmpty()) selectedKey = keyStore.getKeys().get(0);

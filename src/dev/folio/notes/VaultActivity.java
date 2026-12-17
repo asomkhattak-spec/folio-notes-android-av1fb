@@ -42,6 +42,7 @@ public class VaultActivity extends Activity {
     private int selectedProviderIndex = 0;
     private int previousProviderIndex = 0;
     private final Set<String> testingIds = new HashSet<>();
+    private String themeId;
 
     private EditText labelEdit;
     private EditText keyEdit;
@@ -53,6 +54,8 @@ public class VaultActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Glass.applyTheme(this);
+        themeId = Glass.THEME_ID;
         Glass.styleWindow(this);
         store = new ApiKeyStore(this);
         FrameLayout root = new FrameLayout(this);
@@ -73,6 +76,17 @@ public class VaultActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
         render();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        String current = FolioTheme.currentId(this);
+        if (themeId != null && !themeId.equals(current)) {
+            Glass.applyTheme(this);
+            themeId = Glass.THEME_ID;
+            recreate();
+        }
     }
 
     @Override
